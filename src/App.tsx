@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from 'motion/react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { AlertTriangle, PenTool } from 'lucide-react';
 import {
-  type ExportOptions,
   type SignatureAsset,
   type SourceId,
   type ToolMode,
@@ -15,15 +14,28 @@ import {
   saveSignatureLocally,
   wipeAllLocalSignatures,
 } from './state/signature-store';
-import { compileInWorker, inspectPdfInWorker } from './compile/worker-client';
+import {
+  buildPdfFromImagesInWorker,
+  compileInWorker,
+  inspectPdfInWorker,
+} from './compile/worker-client';
 import { createSampleFormPdf } from './compile/sample-pdf';
 import { openPdfForRender } from './render/pdfjs';
 import { PageCanvas } from './render/PageCanvas';
-import { Dropzone } from './ui/Dropzone';
+import {
+  compressCompiledPdf,
+  encodeImageFileToRaster,
+  exportCompiledPdfToImages,
+  formatByteSize,
+  isSupportedImageFile,
+  type CompressionPreset,
+  type ExportFormat,
+} from './render/raster-export';
+import { Dropzone, type QuickIntent } from './ui/Dropzone';
 import { Toolbar } from './ui/Toolbar';
 import { ThumbnailSidebar } from './ui/ThumbnailSidebar';
 import { SignatureModal } from './ui/SignatureModal';
-import { ExportModal } from './ui/ExportModal';
+import { ExportModal, type ExportRequest } from './ui/ExportModal';
 import { PasswordModal } from './ui/PasswordModal';
 import { ToastDeck, type ToastItem } from './ui/ToastDeck';
 import { SPRING_SNAP, type ExportVisualState } from './ui/motion';
@@ -58,6 +70,9 @@ export const App: React.FC = () => {
   const [activeSignatureId, setActiveSignatureId] = useState<string | null>(null);
   const [signatureModalOpen, setSignatureModalOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportInitialMode, setExportInitialMode] = useState<
+    { format: ExportFormat; compression?: CompressionPreset } | undefined
+  >(undefined);
   const [exporting, setExporting] = useState(false);
   const [exportStatus, setExportStatus] = useState<ExportVisualState>('idle');
   const [exportError, setExportError] = useState<string | null>(null);
@@ -72,6 +87,9 @@ export const App: React.FC = () => {
   const mergeInputRef = useRef<HTMLInputElement>(null);
   const scrollContainerRef = useRef<HTMLElement>(null);
   const exportResetTimerRef = useRef<number | null>(null);
+  const pendingExportIntentRef = useRef<
+    { format: ExportFormat; compression?: CompressionPreset } | null
+  >(null);
   const hasPagesRef = useRef(false);
   hasPagesRef.current = docState.pages.length > 0;
 
@@ -227,8 +245,10 @@ export const App: React.FC = () => {
             `${name} uses Adobe LiveCycle dynamic XFA forms, which cannot be filled in browser-based editors. You can still place text, marks, and signatures on top.`,
           );
         }
+        return true;
       } catch (err) {
         setLoadError(err instanceof Error ? err.message : `Failed to load ${name}`);
+        return false;
       } finally {
         setLoading(false);
       }
@@ -236,12 +256,74 @@ export const App: React.FC = () => {
     [pushToast],
   );
 
+  const handleQuickIntent = useCallback((intent: QuickIntent) => {
+    if (intent === 'compress') {
+      pendingExportIntentRef.current = { format: 'pdf', compression: 'balanced' };
+    } else if (intent === 'pdf-to-images') {
+      pendingExportIntentRef.current = { format: 'png' };
+    } else {
+      pendingExportIntentRef.current = null;
+    }
+  }, []);
+
   const handleFilesSelected = useCallback(
     async (files: FileList | File[]) => {
       const list = Array.from(files);
+      const pdfs: File[] = [];
+      const images: File[] = [];
+      const unsupported: string[] = [];
+
       for (const file of list) {
+        if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+          pdfs.push(file);
+        } else if (isSupportedImageFile(file)) {
+          images.push(file);
+        } else {
+          unsupported.push(file.name);
+        }
+      }
+
+      if (unsupported.length > 0) {
+        setLoadError(
+          `Unsupported file type (${unsupported.join(', ')}). Only PDF, PNG, and JPEG files are accepted (SVG is blocked for security).`,
+        );
+      }
+
+      let anyLoaded = false;
+      for (const file of pdfs) {
         const buf = await file.arrayBuffer();
-        await ingestPdfBytes(file.name, new Uint8Array(buf));
+        const ok = await ingestPdfBytes(file.name, new Uint8Array(buf));
+        if (ok) anyLoaded = true;
+      }
+
+      if (images.length > 0) {
+        setLoading(true);
+        setLoadError(null);
+        try {
+          const rasterPages = [];
+          for (const img of images) {
+            rasterPages.push(await encodeImageFileToRaster(img));
+          }
+          const pdfBytes = await buildPdfFromImagesInWorker(rasterPages, true);
+          const outName =
+            images.length === 1
+              ? `${images[0].name.replace(/\.[^.]+$/, '')}.pdf`
+              : 'images-to-pdf.pdf';
+          const ok = await ingestPdfBytes(outName, pdfBytes);
+          if (ok) anyLoaded = true;
+        } catch (err) {
+          setLoadError(err instanceof Error ? err.message : 'Could not convert images to PDF.');
+        } finally {
+          setLoading(false);
+        }
+      }
+
+      const pendingIntent = pendingExportIntentRef.current;
+      pendingExportIntentRef.current = null;
+      if (anyLoaded && pendingIntent) {
+        setExportInitialMode(pendingIntent);
+        setExportError(null);
+        setExportModalOpen(true);
       }
     },
     [ingestPdfBytes],
@@ -332,7 +414,21 @@ export const App: React.FC = () => {
     });
   };
 
-  const handleExport = async (filename: string, opts: ExportOptions) => {
+  const triggerDownload = (bytes: Uint8Array, mime: string, downloadName: string) => {
+    const blobBytes = new Uint8Array(bytes.byteLength);
+    blobBytes.set(bytes);
+    const blob = new Blob([blobBytes], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = downloadName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleExport = async (req: ExportRequest) => {
     setExporting(true);
     setExportStatus('exporting');
     setExportError(null);
@@ -341,32 +437,66 @@ export const App: React.FC = () => {
       exportResetTimerRef.current = null;
     }
     try {
-      const outBytes = await compileInWorker(docState, opts);
-      const blobBytes = new Uint8Array(outBytes.byteLength);
-      blobBytes.set(outBytes);
-      const blob = new Blob([blobBytes], { type: 'application/pdf' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const sourceBytes = Object.values(docState.sources).reduce(
+        (sum, s) => sum + s.bytes.byteLength,
+        0,
+      );
+
+      if (req.format === 'pdf') {
+        let outBytes = await compileInWorker(docState, req.opts);
+        if (req.compression !== 'standard') {
+          outBytes = await compressCompiledPdf(
+            outBytes,
+            req.compression,
+            req.opts.stripMetadata,
+          );
+        }
+        triggerDownload(outBytes, 'application/pdf', req.filename);
+
+        const sizeStr = formatByteSize(outBytes.byteLength);
+        const pct =
+          req.compression !== 'standard' && sourceBytes > outBytes.byteLength
+            ? Math.round(((sourceBytes - outBytes.byteLength) / sourceBytes) * 100)
+            : 0;
+        const detail = pct > 0 ? `${req.filename} · ${sizeStr} (${pct}% smaller)` : `${req.filename} · ${sizeStr}`;
+        pushToast({
+          title: req.compression === 'standard' ? 'PDF exported' : 'Compressed PDF exported',
+          detail,
+          tone: 'success',
+        });
+      } else {
+        const compiled = await compileInWorker(docState, {
+          keepFillable: false,
+          stripMetadata: true,
+          pageKeys: req.pageKeys,
+        });
+        const imgResult = await exportCompiledPdfToImages(
+          compiled,
+          req.format,
+          req.dpi,
+          req.filename,
+        );
+        triggerDownload(imgResult.bytes, imgResult.mime, imgResult.filename);
+        const extLabel = req.format === 'png' ? 'PNG' : 'JPG';
+        pushToast({
+          title:
+            imgResult.pageCount === 1
+              ? `Exported ${extLabel}`
+              : `Exported ${imgResult.pageCount} ${extLabel}s`,
+          detail: `${imgResult.filename} · ${formatByteSize(imgResult.bytes.byteLength)}`,
+          tone: 'success',
+        });
+      }
+
       setExportModalOpen(false);
       setExportStatus('done');
       exportResetTimerRef.current = window.setTimeout(() => {
         setExportStatus('idle');
         exportResetTimerRef.current = null;
       }, 2200);
-      pushToast({
-        title: 'PDF exported locally',
-        detail: filename,
-        tone: 'success',
-      });
     } catch (err) {
       setExportStatus('idle');
-      setExportError(err instanceof Error ? err.message : 'Failed to export PDF.');
+      setExportError(err instanceof Error ? err.message : 'Failed to export.');
     } finally {
       setExporting(false);
     }
@@ -395,6 +525,7 @@ export const App: React.FC = () => {
         <Dropzone
           onFilesSelected={handleFilesSelected}
           onLoadSample={handleLoadSample}
+          onQuickIntent={handleQuickIntent}
           loading={loading}
           error={loadError}
         />
@@ -426,7 +557,7 @@ export const App: React.FC = () => {
       <input
         ref={mergeInputRef}
         type="file"
-        accept="application/pdf,.pdf"
+        accept="application/pdf,.pdf,image/png,image/jpeg,.png,.jpg,.jpeg"
         multiple
         className="hidden"
         onChange={(e) => {
@@ -452,6 +583,7 @@ export const App: React.FC = () => {
         onScaleChange={setScale}
         exportStatus={exportStatus}
         onOpenExport={() => {
+          setExportInitialMode(undefined);
           setExportError(null);
           setExportModalOpen(true);
         }}
@@ -701,10 +833,11 @@ export const App: React.FC = () => {
         docState={docState}
         defaultFilename={defaultExportName}
         selectedPageKeys={selectedPageKeys}
+        initialMode={exportInitialMode}
         exporting={exporting}
         error={exportError}
         onClose={() => setExportModalOpen(false)}
-        onExport={(filename, opts) => void handleExport(filename, opts)}
+        onExport={(req) => void handleExport(req)}
       />
 
       <PasswordModal

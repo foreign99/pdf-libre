@@ -1,5 +1,6 @@
 import type { DocState, ExportOptions } from '../state/doc-state';
 import type { InspectResult } from './inspect';
+import type { RasterPageInput } from './image-to-pdf';
 import type { WorkerRequest, WorkerResponse } from './compile.worker';
 
 interface PendingCall {
@@ -78,5 +79,36 @@ export function compileInWorker(
     });
     const req: WorkerRequest = { id, type: 'COMPILE', state, opts };
     getWorker().postMessage(req);
+  });
+}
+
+export function buildPdfFromImagesInWorker(
+  pages: RasterPageInput[],
+  stripMetadata = true,
+): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, {
+      resolve: (res) => {
+        if (res.type === 'BUILD_IMAGE_PDF_RESULT') {
+          if (res.ok) resolve(res.bytes);
+          else reject(new Error(res.error));
+        }
+      },
+      reject,
+    });
+    const clonedPages = pages.map((p) => {
+      const copy = new Uint8Array(p.bytes.byteLength);
+      copy.set(p.bytes);
+      return { ...p, bytes: copy };
+    });
+    const transfer = clonedPages.map((p) => p.bytes.buffer);
+    const req: WorkerRequest = {
+      id,
+      type: 'BUILD_IMAGE_PDF',
+      pages: clonedPages,
+      stripMetadata,
+    };
+    getWorker().postMessage(req, transfer);
   });
 }

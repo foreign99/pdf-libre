@@ -254,8 +254,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   100% Local Processing
                 </div>
                 <p className="mt-1.5 leading-relaxed text-[var(--text-muted)]">
-                  Your PDFs stay in browser RAM and compile inside a local Web Worker.
-                  Disconnect Wi-Fi and export to verify nothing leaves your machine.
+                  Your files stay inside your browser tab — nothing is ever uploaded to a
+                  server. Even works if your connection drops.
                 </p>
                 <button
                   type="button"

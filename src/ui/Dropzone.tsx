@@ -3,20 +3,38 @@ import { motion, useMotionValue, useReducedMotion, useSpring } from 'motion/reac
 import { ArrowRight, Upload } from 'lucide-react';
 import { SPRING_FAST, SPRING_MAGNET } from './motion';
 
+export type QuickIntent =
+  | 'fill'
+  | 'merge'
+  | 'images-to-pdf'
+  | 'compress'
+  | 'pdf-to-images';
+
 interface DropzoneProps {
   onFilesSelected: (files: FileList | File[]) => void;
   onLoadSample: () => void;
+  onQuickIntent?: (intent: QuickIntent) => void;
   loading: boolean;
   error: string | null;
 }
 
+const QUICK_INTENTS: Array<{ id: QuickIntent; label: string }> = [
+  { id: 'fill', label: 'Fill & Sign' },
+  { id: 'merge', label: 'Merge & Organize' },
+  { id: 'images-to-pdf', label: 'Images → PDF' },
+  { id: 'compress', label: 'Compress PDF' },
+  { id: 'pdf-to-images', label: 'PDF → Images' },
+];
+
 export const Dropzone: React.FC<DropzoneProps> = ({
   onFilesSelected,
   onLoadSample,
+  onQuickIntent,
   loading,
   error,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const dragDepthRef = useRef(0);
   const [dragging, setDragging] = useState(false);
@@ -44,6 +62,15 @@ export const Dropzone: React.FC<DropzoneProps> = ({
     rawY.set(0);
   };
 
+  const handleIntentClick = (intent: QuickIntent) => {
+    onQuickIntent?.(intent);
+    if (intent === 'images-to-pdf') {
+      imageInputRef.current?.click();
+      return;
+    }
+    inputRef.current?.click();
+  };
+
   return (
     <div className="flex min-h-screen flex-col">
       {/* Quiet Architectural Top Bar */}
@@ -62,25 +89,44 @@ export const Dropzone: React.FC<DropzoneProps> = ({
             aria-hidden="true"
             className="h-1.5 w-1.5 rounded-full bg-[var(--patina)]"
           />
-          <span>Local · Offline Ready</span>
+          <span>100% In-Browser · Private</span>
         </div>
       </header>
 
-      {/* Editorial Hero & Dropzone */}
+      {/* Editorial Hero & Unified Dropzone */}
       <main className="mx-auto flex w-full max-w-[820px] flex-1 flex-col justify-center px-6 py-14">
-        <div className="mb-9">
+        <div className="mb-7">
           <h1
-            className="text-[clamp(2.25rem,4.6vw,3.35rem)] font-light leading-[1.06] tracking-[-0.025em] text-[var(--ink)]"
+            className="text-[clamp(2.2rem,4.4vw,3.2rem)] font-light leading-[1.06] tracking-[-0.025em] text-[var(--ink)]"
             style={{ textWrap: 'balance' }}
           >
-            Fill, sign, and organize PDFs.
+            Fill, sign, convert, and compress PDFs.
           </h1>
           <p
-            className="mt-3.5 max-w-[48ch] text-[15px] leading-relaxed text-[var(--text-muted)]"
+            className="mt-3.5 max-w-[54ch] text-[15px] leading-relaxed text-[var(--text-muted)]"
             style={{ textWrap: 'balance' }}
           >
-            Runs entirely in your browser. Zero uploads, no accounts, MIT open source.
+            Works right in your browser. Your files never leave your device — free, no accounts, MIT open source.
           </p>
+        </div>
+
+        {/* Quiet Quick-Intent Strip */}
+        <div
+          role="group"
+          aria-label="Quick PDF workflows"
+          className="mb-3.5 flex flex-wrap items-center gap-2"
+        >
+          {QUICK_INTENTS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              disabled={loading}
+              onClick={() => handleIntentClick(item.id)}
+              className="btn-tactile-paper cursor-pointer rounded-full px-3 py-1 text-xs font-medium text-[var(--text)] hover:text-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {item.label}
+            </button>
+          ))}
         </div>
 
         {/* Magnetic Hairline Dropzone Panel */}
@@ -130,7 +176,20 @@ export const Dropzone: React.FC<DropzoneProps> = ({
           <input
             ref={inputRef}
             type="file"
-            accept="application/pdf,.pdf"
+            accept="application/pdf,.pdf,image/png,image/jpeg,.png,.jpg,.jpeg"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files?.length) {
+                onFilesSelected(e.target.files);
+                e.target.value = '';
+              }
+            }}
+          />
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept="image/png,image/jpeg,.png,.jpg,.jpeg"
             multiple
             className="hidden"
             onChange={(e) => {
@@ -155,10 +214,10 @@ export const Dropzone: React.FC<DropzoneProps> = ({
                     }`}
                   />
                 </motion.span>
-                <span>{dragging ? 'Release to open PDF' : 'Drop one or more PDF files here'}</span>
+                <span>{dragging ? 'Release to open' : 'Drop PDFs or images here'}</span>
               </div>
               <p className="mt-1.5 font-mono-label text-[10px] text-[var(--text-muted)]">
-                Drop multiple files to merge · Owner-restricted forms supported
+                Merge multiple PDFs · Convert PNG/JPG to PDF · Owner-restricted forms supported
               </p>
             </div>
 
@@ -169,7 +228,7 @@ export const Dropzone: React.FC<DropzoneProps> = ({
                 onClick={() => inputRef.current?.click()}
                 className="btn-tactile-ink group inline-flex min-h-[40px] cursor-pointer items-center gap-2.5 rounded-[4px] px-5 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <span>{loading ? 'Opening…' : 'Open PDF'}</span>
+                <span>{loading ? 'Opening…' : 'Open PDF / Images'}</span>
                 <ArrowRight className="h-4 w-4 text-[var(--gold)] transition-transform duration-200 group-hover:translate-x-0.5" />
               </button>
 
@@ -197,26 +256,26 @@ export const Dropzone: React.FC<DropzoneProps> = ({
           className="mt-12 grid grid-cols-1 border-t border-[var(--rule)] pt-7 sm:grid-cols-3 sm:divide-x sm:divide-[var(--rule)]"
         >
           <div className="pb-6 sm:pr-6 sm:pb-0">
-            <div className="font-mono-label text-[var(--text-faint)]">01 / Offline</div>
-            <h2 className="mt-2 text-sm font-medium text-[var(--ink)]">Zero network uploads</h2>
+            <div className="font-mono-label text-[var(--text-faint)]">01 / Private</div>
+            <h2 className="mt-2 text-sm font-medium text-[var(--ink)]">Files stay on your device</h2>
             <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
-              Turn off Wi-Fi and keep editing. Strict CSP headers block third-party requests.
+              Every edit, compression, and conversion runs inside your browser tab. Zero server uploads.
             </p>
           </div>
 
           <div className="border-t border-[var(--rule)] py-6 sm:border-t-0 sm:px-6 sm:py-0">
-            <div className="font-mono-label text-[var(--text-faint)]">02 / Forms &amp; Ink</div>
-            <h2 className="mt-2 text-sm font-medium text-[var(--ink)]">Unicode &amp; signatures</h2>
+            <div className="font-mono-label text-[var(--text-faint)]">02 / Forms &amp; Convert</div>
+            <h2 className="mt-2 text-sm font-medium text-[var(--ink)]">Fill, sign, and convert</h2>
             <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
-              Fill AcroForms without character loss, type on flat scans, draw or type signatures.
+              Fill Unicode AcroForms, stamp signatures, convert PNG/JPG to PDF, or export pages as images.
             </p>
           </div>
 
           <div className="border-t border-[var(--rule)] pt-6 sm:border-t-0 sm:pt-0 sm:pl-6">
-            <div className="font-mono-label text-[var(--text-faint)]">03 / Pages</div>
-            <h2 className="mt-2 text-sm font-medium text-[var(--ink)]">Organize &amp; flatten</h2>
+            <div className="font-mono-label text-[var(--text-faint)]">03 / Compress &amp; Organize</div>
+            <h2 className="mt-2 text-sm font-medium text-[var(--ink)]">Shrink, merge, and reorder</h2>
             <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
-              Merge multiple PDFs, drag to reorder, rotate, delete, or extract selected pages.
+              Combine files, drag to reorder, rotate, split pages, and compress large PDFs for upload limits.
             </p>
           </div>
         </section>

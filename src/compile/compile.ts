@@ -263,7 +263,7 @@ function stripResourceMetadata(
   }
 }
 
-function stripDocMetadata(doc: PDFDocument): void {
+export function stripDocMetadata(doc: PDFDocument): void {
   // Remove legacy /Info dict (including custom keys) and trailer /ID
   const infoRef = doc.context.trailerInfo.Info;
   if (infoRef instanceof PDFRef) {
@@ -359,7 +359,7 @@ export async function compileDocument(
     }
 
     if (opts.stripMetadata) stripDocMetadata(doc);
-    return doc.save();
+    return doc.save({ useObjectStreams: true });
   }
 
   // Standard path: flatten each source BEFORE copyPages so values survive merges
@@ -421,5 +421,5 @@ export async function compileDocument(
     stripDocMetadata(outDoc);
   }
 
-  return outDoc.save();
+  return outDoc.save({ useObjectStreams: true });
 }

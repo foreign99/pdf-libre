@@ -2,16 +2,20 @@
 import { inspectPdf, type InspectResult } from './inspect';
 import { compileDocument } from './compile';
 import { loadBrowserFonts } from './fonts';
+import { buildPdfFromImages, type RasterPageInput } from './image-to-pdf';
 import type { DocState, ExportOptions } from '../state/doc-state';
 
 export type WorkerRequest =
   | { id: number; type: 'INSPECT'; name: string; bytes: Uint8Array; password: string }
-  | { id: number; type: 'COMPILE'; state: DocState; opts: ExportOptions };
+  | { id: number; type: 'COMPILE'; state: DocState; opts: ExportOptions }
+  | { id: number; type: 'BUILD_IMAGE_PDF'; pages: RasterPageInput[]; stripMetadata: boolean };
 
 export type WorkerResponse =
   | { id: number; type: 'INSPECT_RESULT'; result: InspectResult }
   | { id: number; type: 'COMPILE_RESULT'; ok: true; bytes: Uint8Array }
-  | { id: number; type: 'COMPILE_RESULT'; ok: false; error: string };
+  | { id: number; type: 'COMPILE_RESULT'; ok: false; error: string }
+  | { id: number; type: 'BUILD_IMAGE_PDF_RESULT'; ok: true; bytes: Uint8Array }
+  | { id: number; type: 'BUILD_IMAGE_PDF_RESULT'; ok: false; error: string };
 
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const msg = event.data;
@@ -52,6 +56,28 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         type: 'COMPILE_RESULT',
         ok: false,
         error: err instanceof Error ? err.message : 'Export failed.',
+      };
+      self.postMessage(response);
+    }
+    return;
+  }
+
+  if (msg.type === 'BUILD_IMAGE_PDF') {
+    try {
+      const bytes = await buildPdfFromImages(msg.pages, { stripMetadata: msg.stripMetadata });
+      const response: WorkerResponse = {
+        id: msg.id,
+        type: 'BUILD_IMAGE_PDF_RESULT',
+        ok: true,
+        bytes,
+      };
+      self.postMessage(response, [bytes.buffer]);
+    } catch (err) {
+      const response: WorkerResponse = {
+        id: msg.id,
+        type: 'BUILD_IMAGE_PDF_RESULT',
+        ok: false,
+        error: err instanceof Error ? err.message : 'Image conversion failed.',
       };
       self.postMessage(response);
     }

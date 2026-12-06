@@ -254,11 +254,12 @@ export const ThumbnailSidebar: React.FC<ThumbnailSidebarProps> = ({
       <div className="border-t border-[var(--rule)] p-2.5">
         <button
           type="button"
+          aria-label="Add PDF or image files"
           onClick={onAddMorePdfs}
           className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-[4px] border border-dashed border-[var(--rule-strong)] bg-[var(--paper)] py-2 text-xs font-medium text-[var(--ink)] transition hover:border-[var(--ink)] hover:bg-[var(--paper-raised)]"
         >
           <FilePlus2 className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-          Merge PDF
+          Add PDF / Images
         </button>
       </div>
     </aside>

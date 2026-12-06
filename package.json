@@ -19,6 +19,7 @@
     "@expo-google-fonts/caveat": "^0.4.2",
     "@expo-google-fonts/inter": "^0.4.2",
     "@expo-google-fonts/jetbrains-mono": "^0.4.1",
+    "fflate": "^0.8.3",
     "lucide-react": "^0.511.0",
     "motion": "^15.0.1",
     "pdfjs-dist": "^5.6.205",
