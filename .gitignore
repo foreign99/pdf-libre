@@ -1,0 +1,13 @@
+node_modules
+dist
+public/pdfjs
+public/fonts
+.DS_Store
+.env
+.env.*
+.dev.vars
+.wrangler/
+*.local
+*.pem
+*.key
+credentials.json

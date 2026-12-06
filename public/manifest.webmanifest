@@ -1,0 +1,16 @@
+{
+  "name": "PDF Libre",
+  "short_name": "PDF Libre",
+  "description": "100% local, zero-upload PDF form filler, signature pad, and page organizer.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8f8f8",
+  "theme_color": "#111111",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

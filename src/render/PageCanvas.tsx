@@ -1,0 +1,163 @@
+import React, { useEffect, useRef, useState } from 'react';
+import type { PDFDocumentProxy, PageViewport } from 'pdfjs-dist';
+import type {
+  FieldInfo,
+  FieldValue,
+  Overlay,
+  PageRef,
+  QuarterTurn,
+  SignatureAsset,
+  ToolMode,
+} from '../state/doc-state';
+import { normalizeQuarterTurn } from '../geometry';
+import { RENDER_ANNOTATION_MODE } from './pdfjs';
+import { FieldInputs } from './FieldInputs';
+import { OverlayLayer } from './OverlayLayer';
+
+interface PageCanvasProps {
+  pageRef: PageRef;
+  pageNumber: number;
+  pdfDoc: PDFDocumentProxy | undefined;
+  sourceRotation: QuarterTurn;
+  fields: FieldInfo[];
+  fieldValues: Record<string, FieldValue>;
+  signatures: Record<string, SignatureAsset>;
+  scale: number;
+  activeTool: ToolMode;
+  activeSignatureId: string | null;
+  inkColor: string;
+  textSize: number;
+  selectedOverlayId: string | null;
+  onSelectOverlay: (id: string | null) => void;
+  onFieldChange: (fieldName: string, value: FieldValue) => void;
+  onAddOverlay: (overlay: Overlay) => void;
+  onUpdateOverlay: (id: string, updater: (o: Overlay) => Overlay) => void;
+  onRemoveOverlay: (id: string) => void;
+  onNeedSignature: () => void;
+}
+
+export const PageCanvas: React.FC<PageCanvasProps> = ({
+  pageRef,
+  pageNumber,
+  pdfDoc,
+  sourceRotation,
+  fields,
+  fieldValues,
+  signatures,
+  scale,
+  activeTool,
+  activeSignatureId,
+  inkColor,
+  textSize,
+  selectedOverlayId,
+  onSelectOverlay,
+  onFieldChange,
+  onAddOverlay,
+  onUpdateOverlay,
+  onRemoveOverlay,
+  onNeedSignature,
+}) => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [viewport, setViewport] = useState<PageViewport | null>(null);
+
+  const totalRotation = normalizeQuarterTurn(sourceRotation + pageRef.extraRotation);
+
+  useEffect(() => {
+    if (!pdfDoc) return;
+    let cancelled = false;
+    let renderTask: { cancel: () => void; promise: Promise<void> } | null = null;
+
+    (async () => {
+      try {
+        const page = await pdfDoc.getPage(pageRef.sourcePageIndex + 1);
+        if (cancelled) return;
+
+        const vp = page.getViewport({ scale, rotation: totalRotation });
+        setViewport(vp);
+
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.floor(vp.width * dpr);
+        canvas.height = Math.floor(vp.height * dpr);
+        canvas.style.width = `${vp.width}px`;
+        canvas.style.height = `${vp.height}px`;
+
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        renderTask = page.render({
+          canvasContext: ctx,
+          viewport: vp,
+          canvas,
+          annotationMode: RENDER_ANNOTATION_MODE,
+        });
+        await renderTask.promise;
+      } catch (err) {
+        if (
+          err instanceof Error &&
+          err.name === 'RenderingCancelledException'
+        ) {
+          return;
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      renderTask?.cancel();
+    };
+  }, [pdfDoc, pageRef.sourcePageIndex, scale, totalRotation]);
+
+  return (
+    <div
+      id={`page-${pageRef.key}`}
+      data-page-key={pageRef.key}
+      className="relative mx-auto mb-8 flex flex-col items-center"
+    >
+      <div
+        className="page-lift relative overflow-hidden rounded-[2px] border border-[oklch(13%_0_0_/_0.09)] bg-white"
+        style={{
+          width: viewport ? viewport.width : 612 * scale,
+          height: viewport ? viewport.height : 792 * scale,
+        }}
+      >
+        <canvas ref={canvasRef} className="block" />
+        {viewport && (
+          <>
+            <FieldInputs
+              fields={fields}
+              sourcePageIndex={pageRef.sourcePageIndex}
+              viewport={viewport}
+              values={fieldValues}
+              interactive={activeTool === 'select'}
+              onChange={onFieldChange}
+            />
+            <OverlayLayer
+              overlays={pageRef.overlays}
+              signatures={signatures}
+              viewport={viewport}
+              sourceRotation={sourceRotation}
+              extraRotation={pageRef.extraRotation}
+              currentPageRotation={totalRotation}
+              activeTool={activeTool}
+              activeSignatureId={activeSignatureId}
+              inkColor={inkColor}
+              textSize={textSize}
+              selectedOverlayId={selectedOverlayId}
+              onSelectOverlay={onSelectOverlay}
+              onAddOverlay={onAddOverlay}
+              onUpdateOverlay={onUpdateOverlay}
+              onRemoveOverlay={onRemoveOverlay}
+              onNeedSignature={onNeedSignature}
+            />
+          </>
+        )}
+      </div>
+      <div className="mt-2.5 font-mono-label text-[10px] text-[var(--text-faint)]">
+        Page {String(pageNumber).padStart(2, '0')}
+      </div>
+    </div>
+  );
+};
