@@ -122,6 +122,68 @@ function useResolvedPngUrls(
   return externalPngUrls ?? localUrls;
 }
 
+const ARROW_STEP_PT: Record<string, { x: number; y: number }> = {
+  ArrowLeft: { x: -1, y: 0 },
+  ArrowRight: { x: 1, y: 0 },
+  ArrowUp: { x: 0, y: -1 },
+  ArrowDown: { x: 0, y: 1 },
+};
+const SHIFT_STEP_MULTIPLIER = 10;
+const MAX_LABEL_TEXT = 60;
+
+function overlayAccessibleName(overlay: Overlay): string {
+  switch (overlay.kind) {
+    case 'text': {
+      const text = overlay.text.replace(/\s+/g, ' ').trim();
+      if (!text) return 'Text box';
+      const clipped = text.length > MAX_LABEL_TEXT ? `${text.slice(0, MAX_LABEL_TEXT)}…` : text;
+      return `Text: "${clipped}"`;
+    }
+    case 'mark':
+      return overlay.glyph === 'check'
+        ? 'Check mark'
+        : overlay.glyph === 'cross'
+          ? 'Cross mark'
+          : 'Dot mark';
+    case 'signature':
+      return 'Signature';
+    case 'redact':
+      return 'Redaction box';
+  }
+}
+
+/** Applies only the position of `moved` onto the latest stored overlay. */
+function withMovedPosition(current: Overlay, moved: Overlay): Overlay {
+  if (
+    (current.kind === 'text' && moved.kind === 'text') ||
+    (current.kind === 'mark' && moved.kind === 'mark')
+  ) {
+    return { ...current, at: moved.at };
+  }
+  if (
+    (current.kind === 'signature' && moved.kind === 'signature') ||
+    (current.kind === 'redact' && moved.kind === 'redact')
+  ) {
+    return { ...current, rect: moved.rect };
+  }
+  return current;
+}
+
+interface OverlayFrameProps extends React.HTMLAttributes<HTMLDivElement> {
+  overlayId: string;
+  label: string;
+}
+
+/** Keyboard-focusable root shared by every overlay kind. */
+const OverlayFrame: React.FC<OverlayFrameProps> = ({ overlayId, label, children, ...rest }) => (
+  // The group is deliberately focusable and handles keys (arrow nudge, Enter/F2 edit);
+  // jsx-a11y cannot see that these handlers implement the keyboard model.
+  // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+  <div role="group" tabIndex={0} aria-label={label} data-overlay-id={overlayId} {...rest}>
+    {children}
+  </div>
+);
+
 function resizeHandlePositionClass(rotDelta: QuarterTurn): string {
   if (rotDelta === 90) return '-bottom-1.5 -left-1.5 cursor-nesw-resize';
   if (rotDelta === 180) return '-top-1.5 -left-1.5 cursor-nwse-resize';
@@ -155,6 +217,87 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [draftOverlay, setDraftOverlay] = useState<Overlay | null>(null);
   const [draftRedactBox, setDraftRedactBox] = useState<ViewportRect | null>(null);
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const nudgeRef = useRef<{ base: Overlay; dx: number; dy: number } | null>(null);
+  const lastFocusedRef = useRef<{ id: string; index: number } | null>(null);
+
+  // After the focused overlay disappears (delete key, button, undo), keep keyboard users in place.
+  useEffect(() => {
+    const last = lastFocusedRef.current;
+    if (!last || overlays.some((o) => o.id === last.id)) return;
+    lastFocusedRef.current = null;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const container = containerRef.current;
+    if (!container) return;
+    const frames = container.querySelectorAll<HTMLElement>('[data-overlay-id]');
+    const next = frames[Math.min(last.index, frames.length - 1)];
+    if (next) {
+      next.focus();
+      return;
+    }
+    const pageEl = container.closest<HTMLElement>('[data-page-key]');
+    if (pageEl) {
+      pageEl.tabIndex = -1;
+      pageEl.focus();
+    }
+  }, [overlays]);
+
+  const focusOverlayFrame = (id: string) => {
+    containerRef.current
+      ?.querySelector<HTMLElement>(`[data-overlay-id="${CSS.escape(id)}"]`)
+      ?.focus();
+  };
+
+  const commitNudge = () => {
+    const nudge = nudgeRef.current;
+    if (!nudge) return;
+    nudgeRef.current = null;
+    setDraftOverlay(null);
+    if (nudge.dx === 0 && nudge.dy === 0) return;
+    const moved = translateOverlayByViewportDelta(nudge.base, nudge.dx, nudge.dy, viewport);
+    onUpdateOverlay(nudge.base.id, (current) => withMovedPosition(current, moved));
+  };
+
+  const handleFrameKeyDown = (e: React.KeyboardEvent<HTMLElement>, base: Overlay) => {
+    if (e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (base.kind === 'text' && (e.key === 'Enter' || e.key === 'F2')) {
+      e.preventDefault();
+      setEditingTextId(base.id);
+      return;
+    }
+    const step = Object.hasOwn(ARROW_STEP_PT, e.key) ? ARROW_STEP_PT[e.key] : undefined;
+    if (!step) return;
+    e.preventDefault();
+    const distance = (e.shiftKey ? SHIFT_STEP_MULTIPLIER : 1) * viewport.scale;
+    const nudge = nudgeRef.current ?? { base, dx: 0, dy: 0 };
+    nudge.dx += step.x * distance;
+    nudge.dy += step.y * distance;
+    nudgeRef.current = nudge;
+    setDraftOverlay(translateOverlayByViewportDelta(nudge.base, nudge.dx, nudge.dy, viewport));
+  };
+
+  const handleFrameKeyUp = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (e.target === e.currentTarget && Object.hasOwn(ARROW_STEP_PT, e.key)) commitNudge();
+  };
+
+  const frameProps = (overlay: Overlay) => ({
+    overlayId: overlay.id,
+    label: overlayAccessibleName(overlay),
+    onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => handleFrameKeyDown(e, overlay),
+    onKeyUp: handleFrameKeyUp,
+    onFocus: () => {
+      onSelectOverlay(overlay.id);
+      setFocusedId(overlay.id);
+      lastFocusedRef.current = { id: overlay.id, index: overlays.findIndex((o) => o.id === overlay.id) };
+    },
+    onBlur: (e: React.FocusEvent<HTMLElement>) => {
+      if (e.target === e.currentTarget) commitNudge();
+      if (e.currentTarget.contains(e.relatedTarget)) return;
+      setFocusedId((current) => (current === overlay.id ? null : current));
+      if (e.currentTarget.isConnected) lastFocusedRef.current = null;
+    },
+  });
 
   useEffect(() => {
     return () => {
@@ -353,21 +496,7 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
       setDraftOverlay(null);
       if (!committed || (finalDx === 0 && finalDy === 0)) return;
 
-      onUpdateOverlay(initialOverlay.id, (current) => {
-        if (
-          (current.kind === 'text' && committed.kind === 'text') ||
-          (current.kind === 'mark' && committed.kind === 'mark')
-        ) {
-          return { ...current, at: committed.at };
-        }
-        if (
-          (current.kind === 'signature' && committed.kind === 'signature') ||
-          (current.kind === 'redact' && committed.kind === 'redact')
-        ) {
-          return { ...current, rect: committed.rect };
-        }
-        return current;
-      });
+      onUpdateOverlay(initialOverlay.id, (current) => withMovedPosition(current, committed));
     };
 
     dragCleanupRef.current = cleanup;
@@ -384,6 +513,9 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
         : 'cursor-crosshair';
 
   return (
+    // The layer background only places overlays/redaction boxes at a pointer position;
+    // keyboard users reach placed overlays through the focusable frames below.
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
     <div
       ref={containerRef}
       onPointerDown={handleBackgroundPointerDown}
@@ -409,6 +541,7 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
         const overlay =
           draftOverlay && draftOverlay.id === baseOverlay.id ? draftOverlay : baseOverlay;
         const isSelected = overlay.id === selectedOverlayId;
+        const showControls = isSelected || focusedId === overlay.id;
         const rotDelta = screenRotationDelta(currentPageRotation, overlay.rotation);
 
         if (overlay.kind === 'text') {
@@ -416,8 +549,9 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
           const fontPx = overlay.size * viewport.scale;
           const isEditing = editingTextId === overlay.id;
           return (
-            <div
+            <OverlayFrame
               key={overlay.id}
+              {...frameProps(overlay)}
               onPointerDown={(e) => {
                 if (!isEditing) startDrag(e, overlay, 'move');
               }}
@@ -442,6 +576,7 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
             >
               {isEditing ? (
                 <textarea
+                  // eslint-disable-next-line jsx-a11y/no-autofocus -- user just opened the editor (double-click, Enter or F2)
                   autoFocus
                   aria-label="Overlay text"
                   value={overlay.text}
@@ -452,7 +587,10 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                   }
                   onBlur={() => setEditingTextId(null)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Escape') setEditingTextId(null);
+                    if (e.key !== 'Escape') return;
+                    e.stopPropagation();
+                    setEditingTextId(null);
+                    focusOverlayFrame(overlay.id);
                   }}
                   style={{
                     fontSize: fontPx,
@@ -474,7 +612,7 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                   {overlay.text || ' '}
                 </div>
               )}
-              {isSelected && (
+              {showControls && (
                 <button
                   type="button"
                   title="Delete text"
@@ -489,7 +627,7 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                   <Trash2 className="h-3 w-3" />
                 </button>
               )}
-            </div>
+            </OverlayFrame>
           );
         }
 
@@ -498,8 +636,9 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
           const sizePx = overlay.size * viewport.scale;
           const desc = MARK_GLYPHS[overlay.glyph];
           return (
-            <div
+            <OverlayFrame
               key={overlay.id}
+              {...frameProps(overlay)}
               onPointerDown={(e) => startDrag(e, overlay, 'move')}
               style={{
                 position: 'absolute',
@@ -534,7 +673,7 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                   <circle cx={desc.cx} cy={1 - desc.cy} r={desc.r} fill={overlay.color} />
                 )}
               </svg>
-              {isSelected && (
+              {showControls && (
                 <button
                   type="button"
                   title="Delete mark"
@@ -549,7 +688,7 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                   <Trash2 className="h-3 w-3" />
                 </button>
               )}
-            </div>
+            </OverlayFrame>
           );
         }
 
@@ -574,8 +713,9 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                 transform: rotDelta ? `rotate(${rotDelta}deg)` : undefined,
               };
           return (
-            <div
+            <OverlayFrame
               key={overlay.id}
+              {...frameProps(overlay)}
               onPointerDown={(e) => startDrag(e, overlay, 'move')}
               style={{
                 position: 'absolute',
@@ -620,7 +760,7 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                 ) : null}
               </div>
 
-              {isSelected && (
+              {showControls && (
                 <>
                   <button
                     type="button"
@@ -645,17 +785,16 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                   />
                 </>
               )}
-            </div>
+            </OverlayFrame>
           );
         }
 
         if (overlay.kind === 'redact') {
           const box = anchoredPdfRectToViewport(viewport, overlay.rect, overlay.rotation);
           return (
-            <div
+            <OverlayFrame
               key={overlay.id}
-              role="region"
-              aria-label="Permanent redaction box"
+              {...frameProps(overlay)}
               onPointerDown={(e) => startDrag(e, overlay, 'move')}
               style={{
                 position: 'absolute',
@@ -676,7 +815,7 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                   REDACT
                 </span>
               )}
-              {isSelected && (
+              {showControls && (
                 <>
                   <button
                     type="button"
@@ -701,7 +840,7 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                   />
                 </>
               )}
-            </div>
+            </OverlayFrame>
           );
         }
 
