@@ -24,8 +24,18 @@ export default tseslint.config(
     rules: { 'no-control-regex': 'off' },
   },
   {
-    // Known gaps, deferred to follow-up tasks (T11 shell split, T14 overlay keyboard access).
-    files: ['src/App.tsx', 'src/render/OverlayLayer.tsx'],
+    // Known gap, removed by T11 (shell split).
+    files: ['src/App.tsx'],
+    rules: {
+      'jsx-a11y/click-events-have-key-events': 'off',
+      'jsx-a11y/no-noninteractive-element-interactions': 'off',
+      'jsx-a11y/no-static-element-interactions': 'off',
+      'jsx-a11y/no-autofocus': 'off',
+    },
+  },
+  {
+    // Known gap, removed by T14 (overlay keyboard access).
+    files: ['src/render/OverlayLayer.tsx'],
     rules: {
       'jsx-a11y/click-events-have-key-events': 'off',
       'jsx-a11y/no-noninteractive-element-interactions': 'off',
