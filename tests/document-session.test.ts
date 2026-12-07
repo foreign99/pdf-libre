@@ -764,3 +764,147 @@ describe('DocumentSession file size ceiling', () => {
     expect(result.loadedCount).toBe(1);
   });
 });
+
+describe('DocumentSession export progress and cancel', () => {
+  const req = {
+    format: 'pdf' as const,
+    filename: 'doc-edited.pdf',
+    compression: 'balanced' as const,
+    opts: { keepFillable: false, stripMetadata: true },
+  };
+  const okResult: ExportResult = {
+    bytes: new Uint8Array([1, 2, 3]),
+    filename: 'doc-edited.pdf',
+    mimeType: 'application/pdf',
+    baselineBytes: 100,
+    savedPercent: 0,
+    toastMessage: { title: 'PDF exported', detail: 'doc-edited.pdf · 3 B' },
+  };
+
+  async function setup(run: ExportPipeline['run']) {
+    const downloadFile = vi.fn();
+    const session = createDocumentSession<FakeProxy>({
+      engine: makeMockEngine(),
+      openRenderProxy: vi.fn(async () => makeFakeProxy('p')),
+      signatureVault: makeInMemoryVault().vault,
+      exportPipeline: { run },
+      downloadFile,
+    });
+    await session.ingestFiles([makeFile('doc.pdf', 'application/pdf')]);
+    return { session, downloadFile };
+  }
+
+  it('publishes pipeline progress in the snapshot and clears it when done', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { session } = await setup(async (_state, _req, options) => {
+      options?.onProgress?.({ phase: 'render', done: 3, total: 10 });
+      await gate;
+      return okResult;
+    });
+
+    const pending = session.runExport(req);
+    expect(session.getSnapshot().exportProgress).toEqual({ phase: 'render', done: 3, total: 10 });
+    release();
+    expect(await pending).toBe(true);
+    expect(session.getSnapshot().exportProgress).toBeNull();
+  });
+
+  it('cancelExport stops cleanly: no error, no download, neutral toast, late result discarded', async () => {
+    let resolveRun!: (res: ExportResult) => void;
+    let seenSignal: AbortSignal | undefined;
+    const { session, downloadFile } = await setup((_state, _req, options) => {
+      seenSignal = options?.signal;
+      return new Promise<ExportResult>((resolve) => {
+        resolveRun = resolve;
+      });
+    });
+
+    const pending = session.runExport(req);
+    expect(session.getSnapshot().exporting).toBe(true);
+
+    session.cancelExport();
+    const snap = session.getSnapshot();
+    expect(seenSignal?.aborted).toBe(true);
+    expect(snap.exporting).toBe(false);
+    expect(snap.exportStatus).toBe('idle');
+    expect(snap.exportError).toBeNull();
+    expect(snap.exportProgress).toBeNull();
+    expect(snap.toasts[0]).toMatchObject({ title: 'Export cancelled', tone: 'neutral' });
+
+    resolveRun(okResult);
+    expect(await pending).toBe(false);
+    expect(downloadFile).not.toHaveBeenCalled();
+    expect(session.getSnapshot().exportStatus).toBe('idle');
+    expect(session.getSnapshot().toasts.some((t) => t.tone === 'success')).toBe(false);
+  });
+
+  it('treats an AbortError rejection after cancel as a cancel, not a failure', async () => {
+    const { session, downloadFile } = await setup(
+      (_state, _req, options) =>
+        new Promise<ExportResult>((_resolve, reject) => {
+          options?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('Export cancelled', 'AbortError')),
+          );
+        }),
+    );
+
+    const pending = session.runExport(req);
+    session.cancelExport();
+
+    expect(await pending).toBe(false);
+    expect(session.getSnapshot().exportError).toBeNull();
+    expect(downloadFile).not.toHaveBeenCalled();
+  });
+
+  it('allows a new export after cancel and ignores the old run finishing later', async () => {
+    const resolvers: Array<(res: ExportResult) => void> = [];
+    const { session, downloadFile } = await setup(
+      () =>
+        new Promise<ExportResult>((resolve) => {
+          resolvers.push(resolve);
+        }),
+    );
+
+    const first = session.runExport(req);
+    session.cancelExport();
+    const second = session.runExport(req);
+    expect(session.getSnapshot().exporting).toBe(true);
+
+    resolvers[0](okResult);
+    expect(await first).toBe(false);
+    expect(session.getSnapshot().exporting).toBe(true);
+
+    resolvers[1](okResult);
+    expect(await second).toBe(true);
+    expect(downloadFile).toHaveBeenCalledTimes(1);
+    expect(session.getSnapshot().exporting).toBe(false);
+  });
+
+  it('cancelExport is a no-op when nothing is running', async () => {
+    const { session } = await setup(async () => okResult);
+    const before = session.getSnapshot();
+    session.cancelExport();
+    expect(session.getSnapshot()).toBe(before);
+  });
+
+  it('closeDocument and dispose abort the in-flight export', async () => {
+    const signals: AbortSignal[] = [];
+    const never = (_s: unknown, _r: unknown, options?: { signal?: AbortSignal }) => {
+      if (options?.signal) signals.push(options.signal);
+      return new Promise<ExportResult>(() => {});
+    };
+    const first = await setup(never);
+    void first.session.runExport(req);
+    first.session.closeDocument();
+    expect(signals[0].aborted).toBe(true);
+    expect(first.session.getSnapshot().exporting).toBe(false);
+
+    const second = await setup(never);
+    void second.session.runExport(req);
+    second.session.dispose();
+    expect(signals[1].aborted).toBe(true);
+  });
+});

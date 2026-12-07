@@ -263,8 +263,10 @@ export const App: React.FC = () => {
             initialMode={exportInitialMode}
             exporting={snapshot.exporting}
             error={snapshot.exportError}
+            progress={snapshot.exportProgress}
             onClose={() => setExportModalOpen(false)}
             onExport={(req) => void handleExport(req)}
+            onCancelExport={session.cancelExport}
           />
         </div>
       ) : (

@@ -8,7 +8,11 @@ import type {
   ToolMode,
 } from '../doc-state';
 import type { PdfEngine } from '../../compile/worker-client';
-import type { ExportPipeline, ExportRequest } from '../../export/export-pipeline';
+import type {
+  ExportPipeline,
+  ExportProgress,
+  ExportRequest,
+} from '../../export/export-pipeline';
 import type { ImageFileLike, SanitizedImage } from '../../media/image-sanitizer';
 import type { ExportVisualState, ToastItem } from '../session-types';
 
@@ -70,6 +74,7 @@ export interface DocumentSessionSnapshot<TProxy extends RenderProxyLike = Render
   exporting: boolean;
   exportStatus: ExportVisualState;
   exportError: string | null;
+  exportProgress: ExportProgress | null;
   activeTool: ToolMode;
   activeSignatureId: string | null;
   hasActiveSignature: boolean;
@@ -117,6 +122,8 @@ export interface DocumentSession<TProxy extends RenderProxyLike = RenderDocument
   clearLoadError(): void;
   runExport(req: ExportRequest): Promise<boolean>;
   clearExportError(): void;
+  /** Cancels a running export: no error, no download, neutral toast. No-op when idle. */
+  cancelExport(): void;
   pushToast(toast: Omit<ToastItem, 'id'>): void;
   dismissToast(id: string): void;
 }

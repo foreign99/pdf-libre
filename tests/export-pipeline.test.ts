@@ -549,3 +549,79 @@ describe('triggerFileDownload', () => {
     }
   });
 });
+
+describe('createExportPipeline progress and cancel', () => {
+  const balancedRequest = {
+    format: 'pdf' as const,
+    filename: 'doc.pdf',
+    compression: 'balanced' as const,
+    opts: { keepFillable: false, stripMetadata: true },
+  };
+
+  it('reports compile, then forwards hooks to the rasterizer, then assemble', async () => {
+    const state = makeDocState([makeSource('a', 'doc.pdf', 2, 1000)]);
+    const raster = [{ bytes: new Uint8Array(4), kind: 'jpeg' as const, width: 1, height: 1 }];
+    const rasterizePdfPages = vi.fn().mockResolvedValue(raster);
+    const pipeline = createExportPipeline({
+      engine: {
+        compileDocument: vi.fn().mockResolvedValue(new Uint8Array(10)),
+        buildPdfFromImages: vi.fn().mockResolvedValue(new Uint8Array(5)),
+      },
+      rasterizePdfPages,
+    });
+    const onProgress = vi.fn();
+    const signal = new AbortController().signal;
+
+    await pipeline.run(state, balancedRequest, { onProgress, signal });
+
+    expect(onProgress.mock.calls.map(([p]) => p.phase)).toEqual(['compile', 'assemble']);
+    expect(rasterizePdfPages).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+      onProgress,
+      signal,
+    });
+  });
+
+  it('rejects with AbortError after compile when cancelled, without rasterizing', async () => {
+    const state = makeDocState([makeSource('a', 'doc.pdf', 2, 1000)]);
+    const controller = new AbortController();
+    const rasterizePdfPages = vi.fn();
+    const buildPdfFromImages = vi.fn();
+    const pipeline = createExportPipeline({
+      engine: {
+        compileDocument: vi.fn(async () => {
+          controller.abort();
+          return new Uint8Array(10);
+        }),
+        buildPdfFromImages,
+      },
+      rasterizePdfPages,
+    });
+
+    await expect(
+      pipeline.run(state, balancedRequest, { signal: controller.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(rasterizePdfPages).not.toHaveBeenCalled();
+    expect(buildPdfFromImages).not.toHaveBeenCalled();
+  });
+
+  it('does not assemble when cancelled during rasterization', async () => {
+    const state = makeDocState([makeSource('a', 'doc.pdf', 2, 1000)]);
+    const controller = new AbortController();
+    const buildPdfFromImages = vi.fn();
+    const pipeline = createExportPipeline({
+      engine: {
+        compileDocument: vi.fn().mockResolvedValue(new Uint8Array(10)),
+        buildPdfFromImages,
+      },
+      rasterizePdfPages: vi.fn(async () => {
+        controller.abort();
+        return [{ bytes: new Uint8Array(4), kind: 'jpeg' as const, width: 1, height: 1 }];
+      }),
+    });
+
+    await expect(
+      pipeline.run(state, balancedRequest, { signal: controller.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(buildPdfFromImages).not.toHaveBeenCalled();
+  });
+});

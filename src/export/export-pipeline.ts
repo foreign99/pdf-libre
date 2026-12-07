@@ -111,9 +111,30 @@ export interface RasterizePdfOptions {
   pageIndices?: number[];
 }
 
+export type ExportPhase = 'compile' | 'render' | 'assemble';
+
+export interface ExportProgress {
+  phase: ExportPhase;
+  done: number;
+  total: number;
+}
+
+export interface ExportRunOptions {
+  onProgress?: (progress: ExportProgress) => void;
+  /** Aborting makes the run reject with an `AbortError` at the next safe point. */
+  signal?: AbortSignal;
+}
+
+/** Optional extras for a rasterizer; omitted when the caller has nothing to add. */
+export interface RasterizeHooks {
+  onProgress?: (progress: ExportProgress) => void;
+  signal?: AbortSignal;
+}
+
 export type RasterizePdfPagesFn = (
   pdfBytes: Uint8Array,
   opts: RasterizePdfOptions,
+  hooks?: RasterizeHooks,
 ) => Promise<RasterPageInput[]>;
 
 export interface ExportPipelineDeps {
@@ -125,13 +146,25 @@ export interface ExportPipelineDeps {
 }
 
 export interface ExportPipeline {
-  run(state: DocState, request: ExportRequest): Promise<ExportResult>;
+  run(state: DocState, request: ExportRequest, options?: ExportRunOptions): Promise<ExportResult>;
 }
 
 const EXPORT_EXTENSION_RE = /\.(pdf|png|jpe?g|zip)$/i;
 const UNSAFE_FILENAME_RE = /[\\/:*?"<>|\x00-\x1f\x7f]+/g;
 const IMAGE_JPEG_QUALITY = 0.9;
 const REDACTION_RASTER_DPI = 220;
+
+export function createAbortError(): DOMException {
+  return new DOMException('Export cancelled', 'AbortError');
+}
+
+export function isAbortError(err: unknown): boolean {
+  return err instanceof Error && err.name === 'AbortError';
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw createAbortError();
+}
 
 export function getCompressionStop(preset: CompressionPreset): CompressionStop {
   return COMPRESSION_STOPS.find((stop) => stop.id === preset) ?? COMPRESSION_STOPS[2];
@@ -269,7 +302,10 @@ function canvasToBytes(
 export async function renderPdfPagesToRaster(
   pdfBytes: Uint8Array,
   opts: RasterizePdfOptions,
+  hooks: RasterizeHooks = {},
 ): Promise<RasterPageInput[]> {
+  const { onProgress, signal } = hooks;
+  throwIfAborted(signal);
   // Lazy-import pdf.js so pure export planning and Node tests don't evaluate browser DOM globals.
   const { openPdfForRender, RENDER_ANNOTATION_MODE } = await import('../render/pdfjs');
   const proxy = await openPdfForRender(pdfBytes, '');
@@ -284,6 +320,7 @@ export async function renderPdfPagesToRaster(
         : Array.from({ length: proxy.numPages }, (_, idx) => idx);
 
     for (const pageIdx of targetIndices) {
+      throwIfAborted(signal);
       const page = await proxy.getPage(pageIdx + 1);
       const canvas = document.createElement('canvas');
       try {
@@ -298,12 +335,23 @@ export async function renderPdfPagesToRaster(
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-        await page.render({
+        const renderTask = page.render({
           canvas,
           canvasContext: ctx,
           viewport: vp,
           annotationMode: RENDER_ANNOTATION_MODE,
-        }).promise;
+        });
+        const cancelRender = (): void => renderTask.cancel();
+        signal?.addEventListener('abort', cancelRender, { once: true });
+        try {
+          await renderTask.promise;
+        } catch (err) {
+          throwIfAborted(signal);
+          throw err;
+        } finally {
+          signal?.removeEventListener('abort', cancelRender);
+        }
+        throwIfAborted(signal);
 
         const bytes = await canvasToBytes(canvas, opts.mime, opts.quality);
         pages.push({
@@ -314,6 +362,7 @@ export async function renderPdfPagesToRaster(
           pageWidthPt: baseVp.width,
           pageHeightPt: baseVp.height,
         });
+        onProgress?.({ phase: 'render', done: pages.length, total: targetIndices.length });
       } finally {
         page.cleanup();
         canvas.width = 0;
@@ -331,20 +380,41 @@ function computeSavedPercent(baselineBytes: number, outputBytes: number): number
   return Math.round(((baselineBytes - outputBytes) / baselineBytes) * 100);
 }
 
+interface RunControl {
+  /** Throws an AbortError when the caller cancelled; call between phases. */
+  check(): void;
+  report(phase: ExportPhase, done: number, total: number): void;
+  rasterize(pdfBytes: Uint8Array, opts: RasterizePdfOptions): Promise<RasterPageInput[]>;
+}
+
 export function createExportPipeline(deps: ExportPipelineDeps = {}): ExportPipeline {
   const engine = deps.engine ?? workerPdfEngine;
   const rasterizePdfPages = deps.rasterizePdfPages ?? renderPdfPagesToRaster;
+
+  function makeControl(options: ExportRunOptions = {}): RunControl {
+    const { onProgress, signal } = options;
+    const hooks: RasterizeHooks | undefined =
+      onProgress || signal ? { onProgress, signal } : undefined;
+    return {
+      check: () => throwIfAborted(signal),
+      report: (phase, done, total) => onProgress?.({ phase, done, total }),
+      rasterize: (pdfBytes, opts) =>
+        hooks ? rasterizePdfPages(pdfBytes, opts, hooks) : rasterizePdfPages(pdfBytes, opts),
+    };
+  }
 
   async function runPdfExport(
     state: DocState,
     request: Extract<ExportRequest, { format: 'pdf' }>,
     plan: ExportPlan,
+    ctl: RunControl,
   ): Promise<ExportResult> {
     const encryption = plan.hasPasswordProtection ? request.opts.encryption : undefined;
     const needsSelectiveRedaction =
       request.compression === 'standard' && plan.redactedPageIndices.length > 0;
     const needsPostRaster = request.compression !== 'standard' || needsSelectiveRedaction;
 
+    ctl.report('compile', 0, 1);
     const compiled = await engine.compileDocument(state, {
       keepFillable: plan.effectiveKeepFillable,
       stripMetadata: plan.effectiveStripMetadata,
@@ -352,12 +422,13 @@ export function createExportPipeline(deps: ExportPipelineDeps = {}): ExportPipel
       // Encrypt in the final step so intermediate PDFs can be rasterized without a password round-trip.
       encryption: needsPostRaster ? undefined : encryption,
     });
+    ctl.check();
 
     if (request.compression === 'standard') {
       let finalBytes = compiled;
 
       if (needsSelectiveRedaction) {
-        const rasterPages = await rasterizePdfPages(compiled, {
+        const rasterPages = await ctl.rasterize(compiled, {
           dpi: REDACTION_RASTER_DPI,
           mime: 'image/png',
           pageIndices: plan.redactedPageIndices,
@@ -371,10 +442,13 @@ export function createExportPipeline(deps: ExportPipelineDeps = {}): ExportPipel
             raster: rasterPages[idx],
           }),
         );
+        ctl.check();
+        ctl.report('assemble', 0, 1);
         finalBytes = await engine.replacePagesWithRasters(compiled, replacements, {
           stripMetadata: true,
           encryption,
         });
+        ctl.check();
       }
 
       const tags: string[] = [];
@@ -411,14 +485,17 @@ export function createExportPipeline(deps: ExportPipelineDeps = {}): ExportPipel
     }
 
     const stop = getCompressionStop(request.compression);
-    const rasterPages = await rasterizePdfPages(compiled, {
+    const rasterPages = await ctl.rasterize(compiled, {
       dpi: stop.dpi ?? 150,
       mime: 'image/jpeg',
       quality: stop.quality ?? 0.78,
     });
+    ctl.check();
+    ctl.report('assemble', 0, 1);
     const compressed = encryption
       ? await engine.buildPdfFromImages(rasterPages, plan.effectiveStripMetadata, encryption)
       : await engine.buildPdfFromImages(rasterPages, plan.effectiveStripMetadata);
+    ctl.check();
     const savedPercent = computeSavedPercent(plan.baselineBytes, compressed.byteLength);
     const sizeStr = formatByteSize(compressed.byteLength);
     const suffix = plan.hasPasswordProtection ? ' · AES-256' : '';
@@ -446,19 +523,23 @@ export function createExportPipeline(deps: ExportPipelineDeps = {}): ExportPipel
     state: DocState,
     request: Extract<ExportRequest, { format: ImageExportFormat }>,
     plan: ExportPlan,
+    ctl: RunControl,
   ): Promise<ExportResult> {
+    ctl.report('compile', 0, 1);
     const compiled = await engine.compileDocument(state, {
       keepFillable: false,
       stripMetadata: true,
       pageKeys: request.pageKeys,
     });
+    ctl.check();
     const mime: 'image/png' | 'image/jpeg' =
       request.format === 'png' ? 'image/png' : 'image/jpeg';
-    const rasterPages = await rasterizePdfPages(compiled, {
+    const rasterPages = await ctl.rasterize(compiled, {
       dpi: request.dpi,
       mime,
       quality: request.format === 'jpeg' ? IMAGE_JPEG_QUALITY : undefined,
     });
+    ctl.check();
     if (rasterPages.length === 0) {
       throw new Error('No pages rendered for export.');
     }
@@ -502,15 +583,21 @@ export function createExportPipeline(deps: ExportPipelineDeps = {}): ExportPipel
   }
 
   return {
-    async run(state: DocState, request: ExportRequest): Promise<ExportResult> {
+    async run(
+      state: DocState,
+      request: ExportRequest,
+      options?: ExportRunOptions,
+    ): Promise<ExportResult> {
       const plan = deriveExportPlan(state, request);
       if (plan.pageCount === 0) {
         throw new Error('No pages selected for export.');
       }
+      const ctl = makeControl(options);
+      ctl.check();
       if (request.format === 'pdf') {
-        return runPdfExport(state, request, plan);
+        return runPdfExport(state, request, plan, ctl);
       }
-      return runImageExport(state, request, plan);
+      return runImageExport(state, request, plan, ctl);
     },
   };
 }

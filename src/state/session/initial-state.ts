@@ -13,6 +13,8 @@ export function createInitialState<TProxy extends RenderProxyLike>(): SessionSta
     exporting: false,
     exportStatus: 'idle',
     exportError: null,
+    exportProgress: null,
+    exportAbort: null,
     exportResetTimer: null,
     activeTool: 'select',
     activeSignatureId: null,

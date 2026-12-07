@@ -1,6 +1,6 @@
 import type { HistoryAction, HistoryState } from '../history';
 import type { ToolMode, SourceId } from '../doc-state';
-import type { ExportPipeline } from '../../export/export-pipeline';
+import type { ExportPipeline, ExportProgress } from '../../export/export-pipeline';
 import type { ImageFileLike, SanitizedImage } from '../../media/image-sanitizer';
 import type { ExportVisualState, ToastItem } from '../session-types';
 import type {
@@ -20,6 +20,9 @@ export interface SessionState<TProxy extends RenderProxyLike> {
   exporting: boolean;
   exportStatus: ExportVisualState;
   exportError: string | null;
+  exportProgress: ExportProgress | null;
+  /** Controller of the in-flight export; null when idle or already cancelled. */
+  exportAbort: AbortController | null;
   exportResetTimer: ReturnType<typeof setTimeout> | null;
   activeTool: ToolMode;
   activeSignatureId: string | null;

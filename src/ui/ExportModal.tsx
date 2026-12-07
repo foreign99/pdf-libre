@@ -8,6 +8,7 @@ import {
   formatByteSize,
   type CompressionPreset,
   type ExportFormat,
+  type ExportProgress,
   type ExportRequest,
   type ImageExportDpi,
 } from '../export/export-pipeline';
@@ -30,8 +31,20 @@ interface ExportModalProps {
   initialMode?: ExportInitialMode;
   exporting: boolean;
   error: string | null;
+  /** Latest pipeline progress while `exporting`; null before the first report. */
+  progress?: ExportProgress | null;
   onClose: () => void;
   onExport: (req: ExportRequest) => void;
+  /** Cancels the running export; while exporting the footer Cancel calls this and the dialog stays open. */
+  onCancelExport?: () => void;
+}
+
+function describeProgress(progress: ExportProgress | null): string {
+  if (!progress) return 'Starting export…';
+  if (progress.phase === 'render') {
+    return `Rendering page ${progress.done} of ${progress.total}`;
+  }
+  return progress.phase === 'compile' ? 'Preparing pages…' : 'Building the file…';
 }
 
 const FORMAT_TABS: Array<{ id: ExportFormat; label: string }> = [
@@ -53,8 +66,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   initialMode,
   exporting,
   error,
+  progress = null,
   onClose,
   onExport,
+  onCancelExport,
 }) => {
   const titleId = useId();
   const filenameId = useId();
@@ -211,7 +226,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     <>
       <button
         type="button"
-        onClick={onClose}
+        onClick={exporting && onCancelExport ? onCancelExport : onClose}
         className="cursor-pointer rounded-md px-3.5 py-2 text-xs font-medium text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)]"
       >
         Cancel
@@ -554,6 +569,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
         <div className="rounded-md bg-[var(--paper-well)] px-3 py-2 font-mono-ui text-xs text-[var(--text-muted)]">
           {summaryParts.join(', ')}
+        </div>
+
+        <div role="status" aria-live="polite" className="text-xs text-[var(--text-muted)]">
+          {exporting && describeProgress(progress)}
         </div>
 
         {(passwordError || error) && (

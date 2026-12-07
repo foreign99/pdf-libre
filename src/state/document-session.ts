@@ -66,6 +66,7 @@ export function createDocumentSession<TProxy extends RenderProxyLike = RenderDoc
       exporting: state.exporting,
       exportStatus: state.exportStatus,
       exportError: state.exportError,
+      exportProgress: state.exportProgress,
       activeTool: state.activeTool,
       activeSignatureId: state.activeSignatureId,
       hasActiveSignature,
@@ -215,6 +216,7 @@ export function createDocumentSession<TProxy extends RenderProxyLike = RenderDoc
       state.disposed = true;
       state.sessionEpoch += 1;
       exportRunner.clearResetTimer();
+      exportRunner.abortSilently();
       for (const proxy of Object.values(state.pdfDocs) as TProxy[]) {
         safeDestroy(proxy);
       }
@@ -229,6 +231,7 @@ export function createDocumentSession<TProxy extends RenderProxyLike = RenderDoc
     closeDocument(): void {
       state.sessionEpoch += 1;
       exportRunner.clearResetTimer();
+      exportRunner.abortSilently();
       state.exportStatus = 'idle';
       state.exportError = null;
 
@@ -387,6 +390,7 @@ export function createDocumentSession<TProxy extends RenderProxyLike = RenderDoc
 
     runExport: (req: ExportRequest) => exportRunner.runExport(req),
     clearExportError: exportRunner.clearExportError,
+    cancelExport: exportRunner.cancelExport,
 
     pushToast(toast: Omit<ToastItem, 'id'>): void {
       appendToast(toast);
