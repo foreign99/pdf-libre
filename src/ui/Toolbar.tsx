@@ -16,6 +16,7 @@ import {
   X,
   ZoomIn,
   ZoomOut,
+  MoveHorizontal,
 } from 'lucide-react';
 import type { ToolMode } from '../state/doc-state';
 import { useDialogScope } from './dialog-scope';
@@ -25,6 +26,15 @@ import {
   SPRING_SNAP,
   type ExportVisualState,
 } from './motion';
+
+function detectCommandKeyLabel(): string {
+  if (typeof navigator === 'undefined') return 'Ctrl K';
+  const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+  const platform = nav.userAgentData?.platform ?? nav.platform ?? '';
+  return /mac|iphone|ipad/i.test(platform) ? '⌘K' : 'Ctrl K';
+}
+
+const COMMAND_KEY_LABEL = detectCommandKeyLabel();
 
 interface ToolbarProps {
   docTitle: string;
@@ -40,6 +50,8 @@ interface ToolbarProps {
   scale: number;
   onZoomIn: () => void;
   onZoomOut: () => void;
+  fitMode: boolean;
+  onFitWidth: () => void;
   exportStatus?: ExportVisualState;
   onOpenExport: () => void;
   onCloseDocument: () => void;
@@ -64,6 +76,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   scale,
   onZoomIn,
   onZoomOut,
+  fitMode,
+  onFitWidth,
   exportStatus = 'idle',
   onOpenExport,
   onCloseDocument,
@@ -230,7 +244,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           </button>
         </div>
 
-        <div className="hidden items-center rounded-md border border-[var(--rule-strong)] bg-[var(--paper-raised)] px-0.5 py-0.5 md:flex">
+        <div role="group"
+          aria-label="Zoom"
+          className="flex items-center rounded-md border border-[var(--rule-strong)] bg-[var(--paper-raised)] px-0.5 py-0.5">
           <button
             type="button"
             aria-label="Zoom out"
@@ -240,7 +256,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           >
             <ZoomOut className="size-3.5" aria-hidden="true" />
           </button>
-          <span className="w-11 text-center font-mono-ui text-xs text-[var(--ink)]">
+          <span className="hidden w-11 text-center font-mono-ui text-xs text-[var(--ink)] sm:inline-block">
             {Math.round(scale * 100)}%
           </span>
           <button
@@ -251,6 +267,20 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             className="flex size-6 cursor-pointer items-center justify-center rounded text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)]"
           >
             <ZoomIn className="size-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            aria-label="Fit width"
+            aria-pressed={fitMode}
+            title="Fit width"
+            onClick={onFitWidth}
+            className={`flex size-6 cursor-pointer items-center justify-center rounded transition ${
+              fitMode
+                ? 'bg-[var(--cobalt-tint)] text-[var(--cobalt-ink)]'
+                : 'text-[var(--text-muted)] hover:bg-[var(--paper-well)] hover:text-[var(--ink)]'
+            }`}
+          >
+            <MoveHorizontal className="size-3.5" aria-hidden="true" />
           </button>
         </div>
 
@@ -273,10 +303,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           type="button"
           onClick={onOpenCommandMenu}
           aria-label="Open command menu"
-          title="Command menu (Ctrl+K)"
+          title={`Command menu (${COMMAND_KEY_LABEL === '⌘K' ? 'Cmd+K' : 'Ctrl+K'})`}
           className="hidden h-7 cursor-pointer items-center rounded-md border border-[var(--rule-strong)] bg-[var(--paper-raised)] px-2 font-mono-ui text-[11px] text-[var(--text-muted)] transition hover:border-[var(--edge)] hover:text-[var(--ink)] lg:inline-flex"
         >
-          ⌘K
+          {COMMAND_KEY_LABEL}
         </button>
 
         <button
@@ -287,7 +317,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           title={theme === 'dark' ? 'Archival Paper' : 'Obsidian Dark'}
           className="flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)]"
         >
-          {theme === 'dark' ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
+          {theme === 'dark' ? <Sun className="size-3.5" aria-hidden="true" /> : <Moon className="size-3.5" aria-hidden="true" />}
         </button>
 
         {/* Local Privacy Readout */}
@@ -344,7 +374,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               ? 'Exporting…'
               : exportStatus === 'done'
                 ? 'Exported'
-                : 'Export PDF'}
+                : 'Export'}
           </span>
         </button>
       </div>
