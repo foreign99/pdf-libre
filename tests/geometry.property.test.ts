@@ -79,7 +79,7 @@ describe('Geometry contract: P5/P6 rotation × CropBox property tests', () => {
         const targetVx = 120;
         const targetVy = 160;
         const pdfPt = viewportPointToPdf(vp, { x: targetVx, y: targetVy });
-        await pdfJsDoc.destroy();
+        await pdfJsDoc.loadingTask.destroy();
 
         const inspected = await inspectPdf('geo.pdf', srcBytes);
         expect(inspected.ok).toBe(true);
@@ -126,7 +126,7 @@ describe('Geometry contract: P5/P6 rotation × CropBox property tests', () => {
           expect(Math.abs(ty - targetVy)).toBeLessThanOrEqual(1.5);
         }
 
-        await outJs.destroy();
+        await outJs.loadingTask.destroy();
       });
     }
   }
@@ -442,7 +442,7 @@ describe('Geometry matrix: /Rotate × CropBox × extraRotation viewport round-tr
           }
         }
 
-        await pdfJsDoc.destroy();
+        await pdfJsDoc.loadingTask.destroy();
       });
     }
   }
@@ -553,7 +553,7 @@ describe('Compiled PDF screen-to-PDF parity after create + translate + resize wi
         inkColor: '#111111',
         textSize: 14,
       });
-      await pdfJsDoc.destroy();
+      await pdfJsDoc.loadingTask.destroy();
 
       let state = createEmptyDocState();
       state = docReducer(state, { type: 'ADD_SOURCE', source: inspected.source });
@@ -615,7 +615,7 @@ describe('Compiled PDF screen-to-PDF parity after create + translate + resize wi
         expect(Math.hypot(a, b)).toBeCloseTo(computeTextSignatureFontSize(resizedSig.rect.h), 1);
       }
 
-      await outJs.destroy();
+      await outJs.loadingTask.destroy();
     });
   }
 });

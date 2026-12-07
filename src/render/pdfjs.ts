@@ -1,5 +1,14 @@
 import * as pdfjs from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+import './text-layer.css';
+
+// pdf.js 6.x removed PDFDocumentProxy.destroy(); teardown moved to loadingTask.destroy().
+// openPdfForRender restores destroy() on the proxy so callers keep a single teardown call.
+declare module 'pdfjs-dist/types/src/display/api' {
+  interface PDFDocumentProxy {
+    destroy(): Promise<void>;
+  }
+}
 
 let workerConfigured = false;
 
@@ -13,7 +22,8 @@ function ensureWorker(): void {
 
 /**
  * Pinned pdf.js document loader (per locked v1 security spec):
- * - isEvalSupported: false (blocks CVE-2024-4367 class PostScript eval)
+ * - no string-eval path: pdf.js 6.x removed `isEvalSupported`; the PostScript function
+ *   evaluator is interpreter-only (CVE-2024-4367 class), verified absent from the worker build
  * - enableXfa: false (prevents XFA runtime surface)
  * - Canvas-only page.render (AnnotationLayer / PDFScriptingManager are never mounted)
  * - self-hosted CMaps, standard fonts, and wasm under /pdfjs/
@@ -30,15 +40,21 @@ export async function openPdfForRender(
   const loadingTask = pdfjs.getDocument({
     data: copy,
     password,
-    isEvalSupported: false,
     enableXfa: false,
     cMapUrl: '/pdfjs/cmaps/',
     cMapPacked: true,
     standardFontDataUrl: '/pdfjs/standard_fonts/',
     wasmUrl: '/pdfjs/wasm/',
+    // No rendererSrc is configured, so pages already render on the main thread; keep it explicit.
+    disableWorkerRendering: true,
   });
 
-  return loadingTask.promise;
+  const doc = await loadingTask.promise;
+  Object.defineProperty(doc, 'destroy', {
+    value: () => loadingTask.destroy(),
+    configurable: true,
+  });
+  return doc;
 }
 
 export const RENDER_ANNOTATION_MODE = pdfjs.AnnotationMode.ENABLE;

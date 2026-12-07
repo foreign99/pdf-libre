@@ -35,7 +35,7 @@ async function extractText(bytes: Uint8Array): Promise<string> {
     const tc = await page.getTextContent();
     out += tc.items.map((it) => ('str' in it ? it.str : '')).join(' ') + '\n';
   }
-  await doc.destroy();
+  await doc.loadingTask.destroy();
   return out;
 }
 
