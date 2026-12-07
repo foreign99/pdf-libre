@@ -1,6 +1,5 @@
 import React, { useEffect, useId, useState } from 'react';
 import { motion } from 'motion/react';
-import { Lock, ShieldCheck } from 'lucide-react';
 import { canKeepFillable, type DocState, type ExportOptions } from '../state/doc-state';
 import {
   formatByteSize,
@@ -42,14 +41,34 @@ const FORMAT_TABS: Array<{ id: ExportFormat; label: string }> = [
   { id: 'jpeg', label: 'JPG' },
 ];
 
-const COMPRESSION_PRESETS: Array<{
+const COMPRESSION_STOPS: Array<{
   id: CompressionPreset;
   label: string;
-  meta: string;
+  detail: string;
+  note: string;
+  fillScale: number;
 }> = [
-  { id: 'standard', label: 'Standard', meta: 'Crisp text & forms' },
-  { id: 'balanced', label: 'Balanced', meta: '150 DPI · ~50–70% smaller' },
-  { id: 'compact', label: 'Compact', meta: '110 DPI · smallest size' },
+  {
+    id: 'compact',
+    label: 'Compact, 110 DPI',
+    detail: 'Smallest size for strict upload limits',
+    note: 'Rasterizes pages to compressed JPEG (text will not be selectable).',
+    fillScale: 0.04,
+  },
+  {
+    id: 'balanced',
+    label: 'Balanced, 150 DPI',
+    detail: 'Good clarity, smaller scan size',
+    note: 'Rasterizes pages to compressed JPEG for email and portal limits.',
+    fillScale: 0.5,
+  },
+  {
+    id: 'standard',
+    label: 'Standard, lossless vector',
+    detail: 'Crisp selectable text and forms',
+    note: 'Preserves selectable text with lossless object-stream optimization.',
+    fillScale: 1,
+  },
 ];
 
 export const ExportModal: React.FC<ExportModalProps> = ({
@@ -65,6 +84,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 }) => {
   const titleId = useId();
   const filenameId = useId();
+  const sliderId = useId();
   const [filename, setFilename] = useState(defaultFilename);
   const [format, setFormat] = useState<ExportFormat>('pdf');
   const [compression, setCompression] = useState<CompressionPreset>('standard');
@@ -97,31 +117,30 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     0,
   );
 
-  const presetLabel =
-    compression === 'standard'
-      ? effectiveFlatten
-        ? 'FLATTENED'
-        : 'FILLABLE'
-      : compression === 'balanced'
-        ? 'BALANCED · 150 DPI'
-        : 'COMPACT · 110 DPI';
+  const stopIndex = Math.max(
+    0,
+    COMPRESSION_STOPS.findIndex((s) => s.id === compression),
+  );
+  const activeStop = COMPRESSION_STOPS[stopIndex];
 
-  const summaryLine =
+  const summaryParts =
     format === 'pdf'
       ? [
-          `${exportPageCount} ${exportPageCount === 1 ? 'PAGE' : 'PAGES'}`,
-          presetLabel,
-          stripMetadata ? 'METADATA STRIPPED' : 'METADATA KEPT',
-          sourceTotalBytes > 0 ? `SOURCE ${formatByteSize(sourceTotalBytes)}` : null,
-        ]
-          .filter(Boolean)
-          .join(' · ')
+          `${exportPageCount} ${exportPageCount === 1 ? 'page' : 'pages'}`,
+          compression === 'standard'
+            ? effectiveFlatten
+              ? 'Flattened'
+              : 'Fillable'
+            : activeStop.label,
+          stripMetadata ? 'Metadata stripped' : 'Metadata kept',
+          sourceTotalBytes > 0 ? `Source ${formatByteSize(sourceTotalBytes)}` : null,
+        ].filter(Boolean)
       : [
-          `${exportPageCount} ${exportPageCount === 1 ? 'PAGE' : 'PAGES'}`,
+          `${exportPageCount} ${exportPageCount === 1 ? 'page' : 'pages'}`,
           format === 'png' ? 'PNG' : 'JPG',
           `${imageDpi} DPI`,
-          exportPageCount > 1 ? 'SINGLE ZIP' : 'SINGLE IMAGE',
-        ].join(' · ');
+          exportPageCount > 1 ? 'Single ZIP archive' : 'Single image',
+        ];
 
   const downloadLabel = (() => {
     if (exporting) {
@@ -138,10 +157,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const handleSubmit = () => {
     const cleanBase = (filename.trim() || 'document.pdf').replace(/\.(pdf|png|jpe?g|zip)$/i, '');
     if (format === 'pdf') {
-      const pdfName = `${cleanBase}.pdf`;
       onExport({
         format: 'pdf',
-        filename: pdfName,
+        filename: `${cleanBase}.pdf`,
         compression,
         opts: {
           keepFillable: !effectiveFlatten,
@@ -165,7 +183,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       <button
         type="button"
         onClick={onClose}
-        className="cursor-pointer rounded-[4px] px-3.5 py-2 text-xs font-medium text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)]"
+        className="cursor-pointer rounded-md px-3.5 py-2 text-xs font-medium text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)]"
       >
         Cancel
       </button>
@@ -173,7 +191,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         type="button"
         disabled={exporting}
         onClick={handleSubmit}
-        className="btn-tactile-ink inline-flex cursor-pointer items-center gap-1.5 rounded-[4px] px-4 py-2 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+        className="btn-tactile-ink inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
       >
         <MorphExportIcon status={exporting ? 'exporting' : 'idle'} />
         {downloadLabel}
@@ -185,8 +203,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     <Modal
       open={open}
       onClose={onClose}
-      title="Export"
-      subtitle="Processed right in your browser — nothing is uploaded."
+      title="Export document"
+      subtitle="Processed directly in your browser tab without uploads."
       titleId={titleId}
       maxWidthClass="max-w-md"
       footer={footer}
@@ -195,8 +213,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         {/* Format Segmented Track */}
         <div
           role="tablist"
-          aria-label="Export format"
-          className="track-recess grid grid-cols-3 gap-1 rounded-[6px] p-[3px]"
+          aria-label="Output format"
+          className="track-recess grid grid-cols-3 gap-1 rounded-lg p-[3px]"
         >
           {FORMAT_TABS.map((tab) => {
             const active = format === tab.id;
@@ -207,8 +225,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 type="button"
                 aria-selected={active}
                 onClick={() => setFormat(tab.id)}
-                className={`relative cursor-pointer rounded-[4px] py-1.5 text-xs font-medium transition-colors ${
-                  active ? 'text-[var(--ink)]' : 'text-[var(--text-muted)] hover:text-[var(--ink)]'
+                className={`relative cursor-pointer rounded-md py-1.5 text-xs font-medium transition-colors ${
+                  active ? 'font-semibold text-[var(--ink)]' : 'text-[var(--text-muted)] hover:text-[var(--ink)]'
                 }`}
               >
                 {active && (
@@ -216,7 +234,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     layoutId="export-format-cap"
                     transition={SPRING_SNAP}
                     aria-hidden="true"
-                    className="cap-lift pointer-events-none absolute inset-0 rounded-[4px]"
+                    className="cap-lift pointer-events-none absolute inset-0 rounded-md"
                   />
                 )}
                 <span className="relative z-10">{tab.label}</span>
@@ -228,7 +246,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         <div>
           <label
             htmlFor={filenameId}
-            className="mb-1.5 block font-mono-label text-[var(--text-muted)]"
+            className="mb-1.5 block text-xs font-medium text-[var(--text-muted)]"
           >
             File name
           </label>
@@ -237,20 +255,20 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             type="text"
             value={filename}
             onChange={(e) => setFilename(e.target.value)}
-            className="w-full rounded-[4px] border border-[var(--rule-strong)] bg-[var(--paper-raised)] px-3 py-2 text-sm text-[var(--ink)] outline-none focus:border-[var(--patina-ink)]"
+            className="w-full rounded-md border border-[var(--rule-strong)] bg-[var(--paper-raised)] px-3 py-2 text-sm text-[var(--ink)]"
           />
         </div>
 
         {selectedPageKeys.size > 0 && (
-          <div className="rounded-[6px] border border-[var(--rule)] bg-[var(--paper)] p-3">
-            <div className="mb-2 font-mono-label text-[var(--text-muted)]">Page scope</div>
+          <div className="rounded-lg border border-[var(--rule)] bg-[var(--paper)] p-3">
+            <div className="mb-2 text-xs font-medium text-[var(--text-muted)]">Page scope</div>
             <div className="flex gap-5 text-xs text-[var(--text)]">
               <label className="flex cursor-pointer items-center gap-1.5">
                 <input
                   type="radio"
                   checked={!onlySelected}
                   onChange={() => setOnlySelected(false)}
-                  className="accent-[var(--ink)]"
+                  className="accent-[var(--cobalt)]"
                 />
                 All ({docState.pages.length})
               </label>
@@ -259,7 +277,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   type="radio"
                   checked={onlySelected}
                   onChange={() => setOnlySelected(true)}
-                  className="accent-[var(--ink)]"
+                  className="accent-[var(--cobalt)]"
                 />
                 Selected ({selectedPageKeys.size})
               </label>
@@ -269,97 +287,102 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
         {format === 'pdf' ? (
           <>
-            {/* Compression Preset Selector */}
-            <div className="rounded-[6px] border border-[var(--rule)] bg-[var(--paper)] p-3">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="font-mono-label text-[var(--text-muted)]">Compression</span>
-                {compression !== 'standard' && (
-                  <span className="font-mono-ui text-[10px] text-[var(--patina-ink)]">
-                    Rasterizes text to JPEG
-                  </span>
-                )}
+            {/* Tactile 3-Stop Compression Slider */}
+            <div className="space-y-2.5 rounded-lg border border-[var(--rule)] bg-[var(--paper)] p-3.5">
+              <div className="flex items-center justify-between text-xs">
+                <label htmlFor={sliderId} className="font-medium text-[var(--text-muted)]">
+                  Compression
+                </label>
+                <span className="font-semibold text-[var(--cobalt-ink)]">{activeStop.label}</span>
               </div>
-              <div role="radiogroup" aria-label="PDF compression preset" className="grid grid-cols-3 gap-1.5">
-                {COMPRESSION_PRESETS.map((preset) => {
-                  const selected = compression === preset.id;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      onClick={() => setCompression(preset.id)}
-                      className={`cursor-pointer rounded-[4px] border px-2 py-2 text-left transition ${
-                        selected
-                          ? 'border-[var(--ink)] bg-[var(--paper-raised)] text-[var(--ink)]'
-                          : 'border-[var(--rule-strong)] bg-transparent text-[var(--text-muted)] hover:border-[var(--edge)] hover:text-[var(--ink)]'
-                      }`}
-                    >
-                      <div className="text-xs font-medium">{preset.label}</div>
-                      <div className="mt-0.5 text-[10px] leading-tight text-[var(--text-muted)]">
-                        {preset.meta}
-                      </div>
-                    </button>
-                  );
-                })}
+
+              <div className="relative flex h-6 items-center">
+                <div className="pointer-events-none absolute inset-x-0 h-1.5 overflow-hidden rounded-full border border-[var(--rule)] bg-[var(--paper-well)]">
+                  <div
+                    className="scale-bar h-full w-full bg-[var(--cobalt)]"
+                    style={{ transform: `scaleX(${activeStop.fillScale})` }}
+                  />
+                </div>
+                <input
+                  id={sliderId}
+                  type="range"
+                  min={0}
+                  max={2}
+                  step={1}
+                  value={stopIndex}
+                  onChange={(e) => setCompression(COMPRESSION_STOPS[Number(e.target.value)].id)}
+                  className="k-slider relative z-10 w-full"
+                />
               </div>
+
+              <div className="flex justify-between font-mono-ui text-[11px] text-[var(--text-muted)]">
+                <button
+                  type="button"
+                  onClick={() => setCompression('compact')}
+                  className="cursor-pointer hover:text-[var(--ink)]"
+                >
+                  Compact
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCompression('balanced')}
+                  className="cursor-pointer hover:text-[var(--ink)]"
+                >
+                  Balanced
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCompression('standard')}
+                  className="cursor-pointer hover:text-[var(--ink)]"
+                >
+                  Standard
+                </button>
+              </div>
+
+              <p className="body-pretty text-xs leading-relaxed text-[var(--text-muted)]">
+                {activeStop.note}
+              </p>
             </div>
 
-            <label
-              className={`flex items-start gap-2.5 rounded-[6px] border p-3 transition ${
-                singleSourceEligible
-                  ? 'cursor-pointer border-[var(--rule-strong)] hover:bg-[var(--paper)]'
-                  : 'border-[var(--rule)] bg-[var(--paper)] opacity-80'
-              }`}
-            >
-              <input
-                type="checkbox"
-                checked={effectiveFlatten}
-                disabled={!singleSourceEligible}
-                onChange={(e) => setFlattenForms(e.target.checked)}
-                className="mt-0.5 h-4 w-4 accent-[var(--ink)]"
-              />
-              <div className="text-xs">
-                <div className="flex items-center gap-1.5 font-medium text-[var(--ink)]">
-                  <Lock className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                  Flatten form answers (Recommended)
-                </div>
-                <p className="mt-0.5 leading-relaxed text-[var(--text-muted)]">
+            {/* Connected Multi-Select Export Safeguards */}
+            <div className="space-y-1.5">
+              <div className="text-xs font-medium text-[var(--text-muted)]">Export safeguards</div>
+              <div role="group" aria-label="Export safeguards" className="safeguard-tray w-full">
+                <button
+                  type="button"
+                  disabled={!singleSourceEligible}
+                  aria-pressed={effectiveFlatten}
+                  onClick={() => setFlattenForms((v) => !v)}
+                  className="safeguard-btn flex-1 cursor-pointer px-2.5 py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-75"
+                >
+                  Flatten answers
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={stripMetadata}
+                  onClick={() => setStripMetadata((v) => !v)}
+                  className="safeguard-btn flex-1 cursor-pointer px-2.5 py-1.5 text-xs font-medium"
+                >
+                  Strip metadata
+                </button>
+              </div>
+              {!singleSourceEligible && (
+                <p className="text-xs text-[var(--text-muted)]">
                   {compression !== 'standard'
-                    ? 'Compressed presets rasterize pages so file size shrinks reliably.'
-                    : singleSourceEligible
-                      ? 'Bakes form values directly into the pages so portals and viewers never drop your answers.'
-                      : 'Required when merging, deleting, reordering, or extracting pages so excluded page data and form fields are cleanly removed.'}
+                    ? 'Compressed presets automatically flatten form fields into raster pages.'
+                    : 'Merging, deleting, or reordering pages requires flattening so removed data is purged.'}
                 </p>
-              </div>
-            </label>
-
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-[6px] border border-[var(--rule-strong)] p-3 transition hover:bg-[var(--paper)]">
-              <input
-                type="checkbox"
-                checked={stripMetadata}
-                onChange={(e) => setStripMetadata(e.target.checked)}
-                className="mt-0.5 h-4 w-4 accent-[var(--ink)]"
-              />
-              <div className="text-xs">
-                <div className="flex items-center gap-1.5 font-medium text-[var(--ink)]">
-                  <ShieldCheck className="h-3.5 w-3.5 text-[var(--patina-ink)]" />
-                  Strip document metadata
-                </div>
-                <p className="mt-0.5 leading-relaxed text-[var(--text-muted)]">
-                  Clears author, creator app, producer, and timestamp metadata before saving.
-                </p>
-              </div>
-            </label>
+              )}
+            </div>
           </>
         ) : (
-          <div className="rounded-[6px] border border-[var(--rule)] bg-[var(--paper)] p-3">
-            <div className="mb-2 font-mono-label text-[var(--text-muted)]">Image resolution</div>
+          <div className="rounded-lg border border-[var(--rule)] bg-[var(--paper)] p-3.5">
+            <div className="mb-2 text-xs font-medium text-[var(--text-muted)]">Image resolution</div>
             <div role="radiogroup" aria-label="Image resolution" className="grid grid-cols-2 gap-2">
               {(
                 [
-                  [150, 'Standard · 150 DPI', 'Crisp screen & fast share'],
-                  [220, 'High · 220 DPI', 'Sharp print & zoom detail'],
+                  [150, 'Standard, 150 DPI', 'Crisp screen and fast share'],
+                  [220, 'High, 220 DPI', 'Sharp print and zoom detail'],
                 ] as const
               ).map(([dpiVal, title, sub]) => {
                 const selected = imageDpi === dpiVal;
@@ -370,32 +393,35 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     role="radio"
                     aria-checked={selected}
                     onClick={() => setImageDpi(dpiVal)}
-                    className={`cursor-pointer rounded-[4px] border px-3 py-2 text-left transition ${
+                    className={`cursor-pointer rounded-md border px-3 py-2 text-left transition ${
                       selected
-                        ? 'border-[var(--ink)] bg-[var(--paper-raised)] text-[var(--ink)]'
+                        ? 'border-[var(--cobalt-ink)] bg-[var(--cobalt-tint)] text-[var(--ink)]'
                         : 'border-[var(--rule-strong)] bg-transparent text-[var(--text-muted)] hover:border-[var(--edge)] hover:text-[var(--ink)]'
                     }`}
                   >
                     <div className="text-xs font-medium">{title}</div>
-                    <div className="mt-0.5 text-[10px] text-[var(--text-muted)]">{sub}</div>
+                    <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">{sub}</div>
                   </button>
                 );
               })}
             </div>
             {exportPageCount > 1 && (
-              <p className="mt-2.5 text-[11px] text-[var(--text-muted)]">
-                Multiple pages bundle into a single <code className="font-mono-ui">.zip</code> archive.
+              <p className="mt-2.5 text-xs text-[var(--text-muted)]">
+                Multiple pages download together as one <code className="font-mono-ui">.zip</code> archive.
               </p>
             )}
           </div>
         )}
 
-        <div className="rounded-[4px] bg-[var(--paper-well)] px-3 py-2 font-mono-label text-[10px] text-[var(--text-muted)]">
-          {summaryLine}
+        <div className="rounded-md bg-[var(--paper-well)] px-3 py-2 font-mono-ui text-xs text-[var(--text-muted)]">
+          {summaryParts.join(', ')}
         </div>
 
         {error && (
-          <div className="rounded-[4px] border border-[var(--vermilion)]/30 bg-[var(--vermilion)]/8 px-3 py-2 text-xs text-[var(--vermilion)]">
+          <div
+            role="alert"
+            className="rounded-md border border-[var(--vermilion)]/30 bg-[var(--vermilion)]/8 px-3 py-2 text-xs text-[var(--vermilion)]"
+          >
             {error}
           </div>
         )}

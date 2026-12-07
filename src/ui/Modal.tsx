@@ -40,6 +40,26 @@ export const Modal: React.FC<ModalProps> = ({
       if (e.key === 'Escape') {
         e.stopPropagation();
         onClose();
+        return;
+      }
+      if (e.key === 'Tab') {
+        const panel = panelRef.current;
+        if (!panel) return;
+        const focusables = Array.from(
+          panel.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
@@ -88,7 +108,7 @@ export const Modal: React.FC<ModalProps> = ({
               <div>
                 <h2
                   id={titleId}
-                  className="text-[15px] font-medium tracking-[-0.01em] text-[var(--ink)]"
+                  className="font-display text-2xl leading-tight text-[var(--ink)]"
                 >
                   {title}
                 </h2>

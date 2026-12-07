@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pdf-libre-v1';
+const CACHE_NAME = 'pdf-libre-v2';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -9,13 +9,15 @@ self.addEventListener('install', (event) => {
         '/manifest.webmanifest',
         '/icon.svg',
         '/pdfjs/pdf.worker.min.mjs',
-        '/fonts/Inter-Light.ttf',
         '/fonts/Inter-Regular.ttf',
-        '/fonts/Inter-Medium.ttf',
-        '/fonts/Inter-SemiBold.ttf',
-        '/fonts/JetBrainsMono-Regular.ttf',
-        '/fonts/JetBrainsMono-Medium.ttf',
         '/fonts/Caveat-SemiBold.ttf',
+        '/fonts/InstrumentSerif-Regular.woff2',
+        '/fonts/InstrumentSerif-Italic.woff2',
+        '/fonts/PlusJakartaSans-Regular.woff2',
+        '/fonts/PlusJakartaSans-Medium.woff2',
+        '/fonts/PlusJakartaSans-SemiBold.woff2',
+        '/fonts/IBMPlexMono-Regular.woff2',
+        '/fonts/IBMPlexMono-Medium.woff2',
       ]),
     ),
   );

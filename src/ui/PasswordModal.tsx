@@ -55,7 +55,7 @@ export const PasswordModal: React.FC<PasswordModalProps> = ({
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Document password"
-              className="w-full rounded-[4px] border border-[var(--rule-strong)] bg-[var(--paper-raised)] px-3 py-2 text-sm text-[var(--ink)] outline-none focus:border-[var(--patina-ink)]"
+              className="w-full rounded-md border border-[var(--rule-strong)] bg-[var(--paper-raised)] px-3 py-2 text-sm text-[var(--ink)]"
             />
           </div>
           {error && <p className="text-xs text-[var(--vermilion)]">{error}</p>}
@@ -71,7 +71,7 @@ export const PasswordModal: React.FC<PasswordModalProps> = ({
           </button>
           <button
             type="submit"
-            className="cursor-pointer rounded-[4px] bg-[var(--ink)] px-4 py-2 text-xs font-medium text-white transition hover:opacity-90"
+            className="btn-tactile-ink cursor-pointer rounded-lg px-4 py-2 text-xs font-semibold text-white"
           >
             Unlock
           </button>

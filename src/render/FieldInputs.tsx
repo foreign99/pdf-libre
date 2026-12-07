@@ -58,7 +58,7 @@ export const FieldInputs: React.FC<FieldInputsProps> = ({
                 value={strVal}
                 onChange={(e) => onChange(field.name, e.target.value)}
                 style={{ ...baseStyle, fontSize }}
-                className="resize-none rounded-[2px] border border-[oklch(41%_0.11_190_/_0.30)] bg-[var(--patina-tint)] px-1.5 py-1 text-[var(--ink)] outline-none transition-colors hover:bg-[var(--patina-tint-hover)] focus:border-[var(--patina-ink)] focus:bg-white focus:ring-2 focus:ring-[oklch(41%_0.11_190_/_0.18)]"
+                className="resize-none rounded-[2px] border border-[#1d4ed8]/35 bg-[#eff6ff] px-1.5 py-1 text-[#111827] transition-colors hover:bg-[#dbeafe] focus:border-[#1d4ed8] focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]/20"
               />
             );
           }
@@ -70,7 +70,7 @@ export const FieldInputs: React.FC<FieldInputsProps> = ({
               value={strVal}
               onChange={(e) => onChange(field.name, e.target.value)}
               style={{ ...baseStyle, fontSize }}
-              className="rounded-[2px] border border-[oklch(41%_0.11_190_/_0.30)] bg-[var(--patina-tint)] px-1.5 text-[var(--ink)] outline-none transition-colors hover:bg-[var(--patina-tint-hover)] focus:border-[var(--patina-ink)] focus:bg-white focus:ring-2 focus:ring-[oklch(41%_0.11_190_/_0.18)]"
+              className="rounded-[2px] border border-[#1d4ed8]/35 bg-[#eff6ff] px-1.5 text-[#111827] transition-colors hover:bg-[#dbeafe] focus:border-[#1d4ed8] focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]/20"
             />
           );
         }
@@ -81,14 +81,14 @@ export const FieldInputs: React.FC<FieldInputsProps> = ({
             <label
               key={key}
               style={baseStyle}
-              className="flex cursor-pointer items-center justify-center rounded-[2px] border border-[oklch(41%_0.11_190_/_0.35)] bg-[var(--patina-tint)] transition-colors hover:bg-[var(--patina-tint-hover)]"
+              className="flex cursor-pointer items-center justify-center rounded-[2px] border border-[#1d4ed8]/40 bg-[#eff6ff] transition-colors hover:bg-[#dbeafe]"
             >
               <input
                 type="checkbox"
                 aria-label={field.name}
                 checked={checked}
                 onChange={(e) => onChange(field.name, e.target.checked)}
-                className="h-3/4 w-3/4 cursor-pointer accent-[var(--ink)]"
+                className="h-3/4 w-3/4 cursor-pointer accent-[#1d4ed8]"
               />
             </label>
           );
@@ -101,7 +101,7 @@ export const FieldInputs: React.FC<FieldInputsProps> = ({
             <label
               key={key}
               style={baseStyle}
-              className="flex cursor-pointer items-center justify-center rounded-full border border-[oklch(41%_0.11_190_/_0.35)] bg-[var(--patina-tint)] transition-colors hover:bg-[var(--patina-tint-hover)]"
+              className="flex cursor-pointer items-center justify-center rounded-full border border-[#1d4ed8]/40 bg-[#eff6ff] transition-colors hover:bg-[#dbeafe]"
             >
               <input
                 type="radio"
@@ -109,7 +109,7 @@ export const FieldInputs: React.FC<FieldInputsProps> = ({
                 aria-label={`${field.name} ${optionVal}`}
                 checked={checked}
                 onChange={() => onChange(field.name, optionVal)}
-                className="h-3/4 w-3/4 cursor-pointer accent-[var(--ink)]"
+                className="h-3/4 w-3/4 cursor-pointer accent-[#1d4ed8]"
               />
             </label>
           );
@@ -125,7 +125,7 @@ export const FieldInputs: React.FC<FieldInputsProps> = ({
               value={strVal}
               onChange={(e) => onChange(field.name, e.target.value)}
               style={{ ...baseStyle, fontSize }}
-              className="cursor-pointer rounded-[2px] border border-[oklch(41%_0.11_190_/_0.30)] bg-[var(--patina-tint)] px-1 text-[var(--ink)] outline-none transition-colors hover:bg-[var(--patina-tint-hover)] focus:border-[var(--patina-ink)] focus:bg-white focus:ring-2 focus:ring-[oklch(41%_0.11_190_/_0.18)]"
+              className="cursor-pointer rounded-[2px] border border-[#1d4ed8]/35 bg-[#eff6ff] px-1 text-[#111827] transition-colors hover:bg-[#dbeafe] focus:border-[#1d4ed8] focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]/20"
             >
               <option value="">—</option>
               {(field.options ?? []).map((opt) => (

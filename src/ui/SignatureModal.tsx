@@ -338,7 +338,7 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
                     layoutId="signature-tab-indicator"
                     transition={SPRING_SNAP}
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 -bottom-px h-[2px] bg-[var(--ink)]"
+                    className="pointer-events-none absolute inset-x-0 -bottom-px h-[2px] bg-[var(--cobalt-ink)]"
                   />
                 )}
               </button>
@@ -424,7 +424,7 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
               value={typedText}
               onChange={(e) => setTypedText(e.target.value)}
               placeholder="Type your full name…"
-              className="w-full rounded-[4px] border border-[var(--rule-strong)] bg-[var(--paper-raised)] px-3 py-2 text-sm text-[var(--ink)] outline-none focus:border-[var(--patina-ink)]"
+              className="w-full rounded-md border border-[var(--rule-strong)] bg-[var(--paper-raised)] px-3 py-2 text-sm text-[var(--ink)]"
             />
             <div className="flex h-28 items-center justify-center rounded-[6px] border border-[var(--rule)] bg-[var(--paper)] px-4">
               <span
@@ -468,7 +468,7 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
             type="checkbox"
             checked={remember}
             onChange={(e) => setRemember(e.target.checked)}
-            className="h-3.5 w-3.5 accent-[var(--ink)]"
+            className="h-3.5 w-3.5 accent-[var(--cobalt)]"
           />
           Remember on this device (local IndexedDB only)
         </label>

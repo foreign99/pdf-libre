@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { AlertTriangle, PenTool } from 'lucide-react';
@@ -37,6 +37,7 @@ import { ThumbnailSidebar } from './ui/ThumbnailSidebar';
 import { SignatureModal } from './ui/SignatureModal';
 import { ExportModal, type ExportRequest } from './ui/ExportModal';
 import { PasswordModal } from './ui/PasswordModal';
+import { CommandPalette, type CommandAction } from './ui/CommandPalette';
 import { ToastDeck, type ToastItem } from './ui/ToastDeck';
 import { SPRING_SNAP, type ExportVisualState } from './ui/motion';
 
@@ -70,6 +71,14 @@ export const App: React.FC = () => {
   const [activeSignatureId, setActiveSignatureId] = useState<string | null>(null);
   const [signatureModalOpen, setSignatureModalOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [cmdkOpen, setCmdkOpen] = useState(false);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      return window.localStorage.getItem('pdf-libre-theme') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
   const [exportInitialMode, setExportInitialMode] = useState<
     { format: ExportFormat; compression?: CompressionPreset } | undefined
   >(undefined);
@@ -90,8 +99,22 @@ export const App: React.FC = () => {
   const pendingExportIntentRef = useRef<
     { format: ExportFormat; compression?: CompressionPreset } | null
   >(null);
+  const pendingSignIntentRef = useRef(false);
   const hasPagesRef = useRef(false);
   hasPagesRef.current = docState.pages.length > 0;
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem('pdf-libre-theme', theme);
+    } catch {
+      // Ignore storage failures in restricted contexts
+    }
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+  }, []);
 
   const pushToast = useCallback((toast: Omit<ToastItem, 'id'>) => {
     const id = crypto.randomUUID();
@@ -161,10 +184,18 @@ export const App: React.FC = () => {
     return () => observer.disconnect();
   }, [docState.pages]);
 
-  // Keyboard shortcuts: Undo/Redo, Escape, Delete selected overlay
+  // Keyboard shortcuts: Cmd+K Command Palette, Undo/Redo, Escape, Delete selected overlay
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (signatureModalOpen || exportModalOpen || pendingEncrypted) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (!signatureModalOpen && !exportModalOpen && !pendingEncrypted) {
+          setCmdkOpen((open) => !open);
+        }
+        return;
+      }
+
+      if (cmdkOpen || signatureModalOpen || exportModalOpen || pendingEncrypted) return;
 
       const target = e.target as HTMLElement | null;
       const inInput =
@@ -205,7 +236,7 @@ export const App: React.FC = () => {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [docState.pages, selectedOverlayId, signatureModalOpen, exportModalOpen, pendingEncrypted]);
+  }, [docState.pages, selectedOverlayId, cmdkOpen, signatureModalOpen, exportModalOpen, pendingEncrypted]);
 
   const ingestPdfBytes = useCallback(
     async (name: string, bytes: Uint8Array, password = '') => {
@@ -257,6 +288,7 @@ export const App: React.FC = () => {
   );
 
   const handleQuickIntent = useCallback((intent: QuickIntent) => {
+    pendingSignIntentRef.current = intent === 'sign';
     if (intent === 'compress') {
       pendingExportIntentRef.current = { format: 'pdf', compression: 'balanced' };
     } else if (intent === 'pdf-to-images') {
@@ -319,11 +351,15 @@ export const App: React.FC = () => {
       }
 
       const pendingIntent = pendingExportIntentRef.current;
+      const pendingSign = pendingSignIntentRef.current;
       pendingExportIntentRef.current = null;
+      pendingSignIntentRef.current = false;
       if (anyLoaded && pendingIntent) {
         setExportInitialMode(pendingIntent);
         setExportError(null);
         setExportModalOpen(true);
+      } else if (anyLoaded && pendingSign) {
+        setSignatureModalOpen(true);
       }
     },
     [ingestPdfBytes],
@@ -519,6 +555,118 @@ export const App: React.FC = () => {
     activeSignatureId && docState.signatures[activeSignatureId],
   );
 
+  const commandActions = useMemo<CommandAction[]>(() => {
+    const base: CommandAction[] = [
+      {
+        id: 'sample',
+        title: 'Try sample waiver form',
+        hint: '2 pages',
+        keywords: 'demo test example',
+        run: () => void handleLoadSample(),
+      },
+      {
+        id: 'theme',
+        title:
+          theme === 'light'
+            ? 'Switch to Obsidian dark theme'
+            : 'Switch to Archival Paper light theme',
+        hint: theme === 'light' ? 'Dark' : 'Light',
+        keywords: 'appearance dark light color mode',
+        run: toggleTheme,
+      },
+    ];
+
+    if (docState.pages.length === 0) {
+      return [
+        ...base,
+        {
+          id: 'wipe-sigs-home',
+          title: 'Wipe saved signatures from device',
+          hint: 'IndexedDB',
+          keywords: 'clear delete privacy',
+          run: () => void handleWipeSavedSignatures(),
+        },
+      ];
+    }
+
+    return [
+      {
+        id: 'export-pdf',
+        title: 'Export PDF (Standard)',
+        hint: 'Lossless',
+        keywords: 'download save flatten',
+        run: () => {
+          setExportInitialMode({ format: 'pdf', compression: 'standard' });
+          setExportError(null);
+          setExportModalOpen(true);
+        },
+      },
+      {
+        id: 'compress-balanced',
+        title: 'Compress PDF (Balanced, 150 DPI)',
+        hint: 'Shrink size',
+        keywords: 'reduce optimize email upload limit',
+        run: () => {
+          setExportInitialMode({ format: 'pdf', compression: 'balanced' });
+          setExportError(null);
+          setExportModalOpen(true);
+        },
+      },
+      {
+        id: 'export-png',
+        title: 'Export pages as PNG images',
+        hint: docState.pages.length > 1 ? 'ZIP' : 'PNG',
+        keywords: 'convert image picture jpg',
+        run: () => {
+          setExportInitialMode({ format: 'png' });
+          setExportError(null);
+          setExportModalOpen(true);
+        },
+      },
+      {
+        id: 'sign-pad',
+        title: 'Create or change signature',
+        hint: 'Sign tool',
+        keywords: 'draw type initials',
+        run: () => setSignatureModalOpen(true),
+      },
+      {
+        id: 'add-files',
+        title: 'Add PDF or images to merge',
+        hint: 'Append pages',
+        keywords: 'combine jpg png',
+        run: () => mergeInputRef.current?.click(),
+      },
+      {
+        id: 'tool-text',
+        title: 'Switch to Text tool',
+        hint: 'Place text',
+        run: () => setActiveTool('text'),
+      },
+      {
+        id: 'tool-fill',
+        title: 'Switch to Fill tool',
+        hint: 'AcroForm',
+        run: () => setActiveTool('select'),
+      },
+      ...base,
+      {
+        id: 'wipe-sigs',
+        title: 'Wipe saved signatures from device',
+        hint: 'IndexedDB',
+        keywords: 'clear delete privacy',
+        run: () => void handleWipeSavedSignatures(),
+      },
+      {
+        id: 'close-doc',
+        title: 'Close document and clear browser memory',
+        hint: 'Reset RAM',
+        keywords: 'exit clear',
+        run: handleCloseDocument,
+      },
+    ];
+  }, [docState.pages.length, handleLoadSample, theme, toggleTheme]);
+
   if (docState.pages.length === 0) {
     return (
       <>
@@ -526,8 +674,16 @@ export const App: React.FC = () => {
           onFilesSelected={handleFilesSelected}
           onLoadSample={handleLoadSample}
           onQuickIntent={handleQuickIntent}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onOpenCommandMenu={() => setCmdkOpen(true)}
           loading={loading}
           error={loadError}
+        />
+        <CommandPalette
+          open={cmdkOpen}
+          actions={commandActions}
+          onClose={() => setCmdkOpen(false)}
         />
         <PasswordModal
           fileName={pendingEncrypted?.name ?? null}
@@ -553,7 +709,7 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[var(--paper)]">
+    <div className="flex h-dvh flex-col overflow-hidden bg-[var(--paper)]">
       <input
         ref={mergeInputRef}
         type="file"
@@ -588,6 +744,9 @@ export const App: React.FC = () => {
           setExportModalOpen(true);
         }}
         onCloseDocument={handleCloseDocument}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onOpenCommandMenu={() => setCmdkOpen(true)}
       />
 
       {/* Warning banner only for genuine document warnings (large file / XFA) */}
@@ -813,6 +972,12 @@ export const App: React.FC = () => {
       </AnimatePresence>
 
       <ToastDeck toasts={toasts} onDismiss={dismissToast} />
+
+      <CommandPalette
+        open={cmdkOpen}
+        actions={commandActions}
+        onClose={() => setCmdkOpen(false)}
+      />
 
       <SignatureModal
         open={signatureModalOpen}

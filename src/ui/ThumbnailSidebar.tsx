@@ -103,11 +103,11 @@ const ThumbnailItem: React.FC<{
       onDragStart={onDragStart}
       onDragOver={onDragOver}
       onDrop={onDrop}
-      className={`group relative flex flex-col items-center rounded-[6px] border p-2 transition ${
+      className={`group relative flex flex-col items-center rounded-lg border p-2 transition-colors ${
         active
-          ? 'border-[var(--ink)] bg-[var(--paper-well)]/65'
+          ? 'border-[var(--cobalt-ink)] bg-[var(--cobalt-tint)]'
           : selected
-            ? 'border-[var(--patina-ink)] bg-[var(--patina-tint)]'
+            ? 'border-[var(--forest)] bg-[var(--forest-tint)]'
             : 'border-transparent hover:border-[var(--rule-strong)] hover:bg-[var(--paper)]'
       }`}
     >
@@ -124,7 +124,7 @@ const ThumbnailItem: React.FC<{
             title="Select page for split/extract"
             checked={selected}
             onChange={onToggleSelect}
-            className="h-3.5 w-3.5 cursor-pointer accent-[var(--ink)]"
+            className="h-3.5 w-3.5 cursor-pointer accent-[var(--cobalt)]"
           />
         </div>
 
@@ -173,7 +173,7 @@ const ThumbnailItem: React.FC<{
         {active && (
           <span
             aria-hidden="true"
-            className="h-1.5 w-1.5 rounded-full bg-[var(--patina)]"
+            className="size-1.5 rounded-full bg-[var(--cobalt-ink)]"
           />
         )}
         <span
@@ -209,11 +209,11 @@ export const ThumbnailSidebar: React.FC<ThumbnailSidebarProps> = ({
       className="hidden w-52 shrink-0 flex-col border-r border-[var(--rule)] bg-[var(--paper-raised)]/85 md:flex"
     >
       <div className="flex items-center justify-between border-b border-[var(--rule)] px-3.5 py-2.5">
-        <span className="font-mono-label text-[var(--text-muted)]">
-          Pages · {String(pages.length).padStart(2, '0')}
+        <span className="text-xs font-medium text-[var(--text-muted)]">
+          Pages ({String(pages.length).padStart(2, '0')})
         </span>
         {selectedPageKeys.size > 0 && (
-          <span className="rounded-[3px] bg-[var(--ink)] px-1.5 py-0.5 font-mono-ui text-[10px] font-medium text-white">
+          <span className="rounded bg-[var(--cobalt)] px-1.5 py-0.5 font-mono-ui text-[11px] font-medium text-[var(--cobalt-fg)]">
             {selectedPageKeys.size} sel
           </span>
         )}
@@ -259,7 +259,7 @@ export const ThumbnailSidebar: React.FC<ThumbnailSidebarProps> = ({
           className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-[4px] border border-dashed border-[var(--rule-strong)] bg-[var(--paper)] py-2 text-xs font-medium text-[var(--ink)] transition hover:border-[var(--ink)] hover:bg-[var(--paper-raised)]"
         >
           <FilePlus2 className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-          Add PDF / Images
+          Add PDF or images
         </button>
       </div>
     </aside>

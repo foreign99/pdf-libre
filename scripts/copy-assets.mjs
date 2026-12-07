@@ -24,15 +24,19 @@ copyFileSync(
   resolve(pubPdfjs, 'pdf.worker.min.mjs'),
 );
 
-// 2. Self-host open-source OFL TTF fonts (Inter, JetBrains Mono, Caveat)
+// 2. Self-host open-source OFL fonts:
+//    - Worker PDF-embedding TTFs: Inter-Regular, Caveat-SemiBold
+//    - UI WOFF2s: Instrument Serif (400/400i), Plus Jakarta Sans (400/500/600), IBM Plex Mono (400/500)
 const fontsToCopy = [
-  [resolve(nm, '@expo-google-fonts/inter/300Light/Inter_300Light.ttf'), resolve(pubFonts, 'Inter-Light.ttf')],
   [resolve(nm, '@expo-google-fonts/inter/400Regular/Inter_400Regular.ttf'), resolve(pubFonts, 'Inter-Regular.ttf')],
-  [resolve(nm, '@expo-google-fonts/inter/500Medium/Inter_500Medium.ttf'), resolve(pubFonts, 'Inter-Medium.ttf')],
-  [resolve(nm, '@expo-google-fonts/inter/600SemiBold/Inter_600SemiBold.ttf'), resolve(pubFonts, 'Inter-SemiBold.ttf')],
-  [resolve(nm, '@expo-google-fonts/jetbrains-mono/400Regular/JetBrainsMono_400Regular.ttf'), resolve(pubFonts, 'JetBrainsMono-Regular.ttf')],
-  [resolve(nm, '@expo-google-fonts/jetbrains-mono/500Medium/JetBrainsMono_500Medium.ttf'), resolve(pubFonts, 'JetBrainsMono-Medium.ttf')],
   [resolve(nm, '@expo-google-fonts/caveat/600SemiBold/Caveat_600SemiBold.ttf'), resolve(pubFonts, 'Caveat-SemiBold.ttf')],
+  [resolve(nm, '@fontsource/instrument-serif/files/instrument-serif-latin-400-normal.woff2'), resolve(pubFonts, 'InstrumentSerif-Regular.woff2')],
+  [resolve(nm, '@fontsource/instrument-serif/files/instrument-serif-latin-400-italic.woff2'), resolve(pubFonts, 'InstrumentSerif-Italic.woff2')],
+  [resolve(nm, '@fontsource/plus-jakarta-sans/files/plus-jakarta-sans-latin-400-normal.woff2'), resolve(pubFonts, 'PlusJakartaSans-Regular.woff2')],
+  [resolve(nm, '@fontsource/plus-jakarta-sans/files/plus-jakarta-sans-latin-500-normal.woff2'), resolve(pubFonts, 'PlusJakartaSans-Medium.woff2')],
+  [resolve(nm, '@fontsource/plus-jakarta-sans/files/plus-jakarta-sans-latin-600-normal.woff2'), resolve(pubFonts, 'PlusJakartaSans-SemiBold.woff2')],
+  [resolve(nm, '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2'), resolve(pubFonts, 'IBMPlexMono-Regular.woff2')],
+  [resolve(nm, '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2'), resolve(pubFonts, 'IBMPlexMono-Medium.woff2')],
 ];
 
 for (const [src, dest] of fontsToCopy) {

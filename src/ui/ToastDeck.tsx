@@ -15,9 +15,9 @@ const MAX_VISIBLE = 3;
 const DEFAULT_DURATION_MS = 3400;
 
 const TONE_DOT: Record<NonNullable<ToastItem['tone']>, string> = {
-  neutral: 'bg-[var(--ink)]',
-  success: 'bg-[var(--patina)]',
-  warning: 'bg-[var(--vermilion)]',
+  neutral: 'bg-[var(--cobalt-ink)]',
+  success: 'bg-[var(--forest)]',
+  warning: 'bg-[var(--ochre)]',
 };
 
 export const ToastDeck: React.FC<{
