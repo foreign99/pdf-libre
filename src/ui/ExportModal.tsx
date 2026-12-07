@@ -39,12 +39,23 @@ interface ExportModalProps {
   onCancelExport?: () => void;
 }
 
-function describeProgress(progress: ExportProgress | null): string {
+/** Visible text. `done` counts finished pages, so show the page being worked on. */
+export function describeProgress(progress: ExportProgress | null): string {
   if (!progress) return 'Starting export…';
   if (progress.phase === 'render') {
-    return `Rendering page ${progress.done} of ${progress.total}`;
+    return `Rendering page ${Math.min(progress.done + 1, progress.total)} of ${progress.total}`;
   }
   return progress.phase === 'compile' ? 'Preparing pages…' : 'Building the file…';
+}
+
+/** Screen-reader text: changes only on phase changes and about every 10% of pages. */
+export function announceProgress(progress: ExportProgress | null): string {
+  if (!progress) return 'Starting export';
+  if (progress.phase === 'render') {
+    const tenths = Math.floor((progress.done * 10) / Math.max(1, progress.total));
+    return tenths === 0 ? 'Rendering pages' : `Rendering pages, ${tenths * 10} percent done`;
+  }
+  return progress.phase === 'compile' ? 'Preparing pages' : 'Building the file';
 }
 
 const FORMAT_TABS: Array<{ id: ExportFormat; label: string }> = [
@@ -229,7 +240,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         onClick={exporting && onCancelExport ? onCancelExport : onClose}
         className="cursor-pointer rounded-md px-3.5 py-2 text-xs font-medium text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)]"
       >
-        Cancel
+        {exporting && onCancelExport ? 'Cancel export' : 'Cancel'}
       </button>
       <button
         type="button"
@@ -571,8 +582,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           {summaryParts.join(', ')}
         </div>
 
-        <div role="status" aria-live="polite" className="text-xs text-[var(--text-muted)]">
-          {exporting && describeProgress(progress)}
+        <div className="text-xs text-[var(--text-muted)]">
+          <span aria-hidden="true">{exporting && describeProgress(progress)}</span>
+          <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+            {exporting && announceProgress(progress)}
+          </span>
         </div>
 
         {(passwordError || error) && (

@@ -160,10 +160,6 @@ export function createAbortError(): DOMException {
   return new DOMException('Export cancelled', 'AbortError');
 }
 
-export function isAbortError(err: unknown): boolean {
-  return err instanceof Error && err.name === 'AbortError';
-}
-
 function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) throw createAbortError();
 }
@@ -345,6 +341,7 @@ export async function renderPdfPagesToRaster(
         });
         const cancelRender = (): void => renderTask.cancel();
         signal?.addEventListener('abort', cancelRender, { once: true });
+        if (signal?.aborted) cancelRender();
         try {
           await renderTask.promise;
         } catch (err) {
