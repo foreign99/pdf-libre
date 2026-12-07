@@ -77,7 +77,7 @@ export const PasswordModal: React.FC<PasswordModalProps> = ({
           <button
             type="submit"
             disabled={submitting}
-            className="btn-tactile-ink cursor-pointer rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+            className="btn-tactile-ink cursor-pointer rounded-lg px-4 py-2 text-xs font-semibold text-[var(--cobalt-fg)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {submitting ? 'Unlocking…' : 'Unlock'}
           </button>

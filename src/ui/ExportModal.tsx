@@ -246,7 +246,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         type="button"
         disabled={exporting}
         onClick={handleSubmit}
-        className="btn-tactile-ink inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+        className="btn-tactile-ink inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-[var(--cobalt-fg)] disabled:cursor-not-allowed disabled:opacity-50"
       >
         <MorphExportIcon status={exporting ? 'exporting' : 'idle'} />
         {downloadLabel}

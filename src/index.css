@@ -86,6 +86,19 @@
   --instrument-muted: #cbd5e1;
   --instrument-rule: rgba(255, 255, 255, 0.14);
 
+  /* PDF page context: the page is always white, so these are never redefined for dark */
+  --page-surface: #ffffff;
+  --page-ink: oklch(21% 0.006 285.885);
+  --page-select: oklch(21% 0.006 285.885);
+  --page-hover-ring: oklch(70.5% 0.015 286.067);
+  --page-redact: oklch(14.1% 0.005 285.823);
+  --page-danger: oklch(57.7% 0.245 27.325);
+  --page-field-accent: #1d4ed8;
+  --page-field-tint: #eff6ff;
+  --page-field-tint-hover: #dbeafe;
+  --page-field-text: #111827;
+  --search-hit: oklch(87.9% 0.169 91.605);
+
   /* Hairline rules */
   --rule: rgba(17, 24, 39, 0.11);
   --rule-strong: rgba(17, 24, 39, 0.21);
@@ -456,4 +469,32 @@ input[type="range"].k-slider:active::-webkit-slider-thumb {
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--edge);
+}
+
+/* Expand the tap area of small icon buttons to 40px on touch (override with --hit-w and --hit-h where neighbours are close) without changing their look.
+   Declared in the components layer so utilities such as absolute still win over position. */
+@layer components {
+  .hit-target {
+    position: relative;
+  }
+
+  @media (pointer: coarse) {
+    .hit-target::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, var(--hit-w, 40px));
+      height: max(100%, var(--hit-h, 40px));
+      transform: translate(-50%, -50%);
+    }
+  }
+}
+
+/* Fade the clipped edge of the horizontally scrolling tool track below lg. */
+@media (max-width: 1023.98px) {
+  .scroll-fade-x {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+  }
 }

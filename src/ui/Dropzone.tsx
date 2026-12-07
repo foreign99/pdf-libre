@@ -171,7 +171,7 @@ export const Dropzone: React.FC<DropzoneProps> = ({
             title={theme === 'dark' ? 'Archival Paper' : 'Obsidian Dark'}
             className="btn-tactile-paper flex size-8 cursor-pointer items-center justify-center rounded-md text-[var(--ink)]"
           >
-            {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+            {theme === 'dark' ? <Sun aria-hidden="true" className="size-4" /> : <Moon aria-hidden="true" className="size-4" />}
           </button>
         </div>
       </header>
@@ -335,7 +335,7 @@ export const Dropzone: React.FC<DropzoneProps> = ({
                       type="button"
                       disabled={loading}
                       onClick={handlePrimaryOpen}
-                      className="btn-tactile-ink inline-flex min-h-[40px] cursor-pointer items-center rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                      className="btn-tactile-ink inline-flex min-h-[40px] cursor-pointer items-center rounded-lg px-4 py-2 text-xs font-semibold text-[var(--cobalt-fg)] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {loading ? 'Opening…' : activeWorkflow.cta}
                     </button>

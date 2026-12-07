@@ -216,7 +216,7 @@ const PageCanvasImpl: React.FC<PageCanvasProps> = ({
       className="relative mx-auto mb-8 flex flex-col items-center"
     >
       <div
-        className="page-lift relative overflow-hidden rounded-[2px] border border-[oklch(13%_0_0_/_0.09)] bg-white"
+        className="page-lift relative overflow-hidden rounded-[2px] border border-[oklch(13%_0_0_/_0.09)] bg-[var(--page-surface)] [color-scheme:light]"
         style={{
           width: pageWidth,
           height: pageHeight,
@@ -226,7 +226,7 @@ const PageCanvasImpl: React.FC<PageCanvasProps> = ({
         {renderError && (
           <div
             role="alert"
-            className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-white/90 text-sm text-[var(--text-muted)]"
+            className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-[var(--page-surface)]/90 text-sm text-[var(--text-muted)]"
           >
             <span>Couldn&apos;t render this page</span>
             <button
@@ -259,7 +259,7 @@ const PageCanvasImpl: React.FC<PageCanvasProps> = ({
                     className={
                       isActive
                         ? 'rounded-[2px] bg-[var(--cobalt)]/30 ring-2 ring-[var(--cobalt)]'
-                        : 'rounded-[2px] bg-amber-300/55'
+                        : 'rounded-[2px] bg-[var(--search-hit)]/55'
                     }
                   />
                 );

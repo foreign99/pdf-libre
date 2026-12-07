@@ -95,11 +95,11 @@ export const Modal: React.FC<ModalProps> = ({
                 type="button"
                 aria-label="Close dialog"
                 onClick={onClose}
-                className={`flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[4px] text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)] ${
+                className={`hit-target flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[4px] text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)] ${
                   sheet ? '[@media(pointer:coarse)]:size-10' : ''
                 }`}
               >
-                <X className="h-4 w-4" />
+                <X aria-hidden="true" className="h-4 w-4" />
               </button>
             </div>
 

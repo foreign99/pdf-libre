@@ -56,7 +56,7 @@ export const FieldInputs: React.FC<FieldInputsProps> = ({
                 value={strVal}
                 onChange={(e) => onChange(field.name, e.target.value)}
                 style={{ ...baseStyle, fontSize }}
-                className="resize-none rounded-[2px] border border-[#1d4ed8]/35 bg-[#eff6ff] px-1.5 py-1 text-[#111827] transition-colors hover:bg-[#dbeafe] focus:border-[#1d4ed8] focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]/20"
+                className="resize-none rounded-[2px] border border-[var(--page-field-accent)]/35 bg-[var(--page-field-tint)] px-1.5 py-1 text-[var(--page-field-text)] transition-colors hover:bg-[var(--page-field-tint-hover)] focus:border-[var(--page-field-accent)] focus:bg-[var(--page-surface)] focus:ring-2 focus:ring-[var(--page-field-accent)]/20"
               />
             );
           }
@@ -68,7 +68,7 @@ export const FieldInputs: React.FC<FieldInputsProps> = ({
               value={strVal}
               onChange={(e) => onChange(field.name, e.target.value)}
               style={{ ...baseStyle, fontSize }}
-              className="rounded-[2px] border border-[#1d4ed8]/35 bg-[#eff6ff] px-1.5 text-[#111827] transition-colors hover:bg-[#dbeafe] focus:border-[#1d4ed8] focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]/20"
+              className="rounded-[2px] border border-[var(--page-field-accent)]/35 bg-[var(--page-field-tint)] px-1.5 text-[var(--page-field-text)] transition-colors hover:bg-[var(--page-field-tint-hover)] focus:border-[var(--page-field-accent)] focus:bg-[var(--page-surface)] focus:ring-2 focus:ring-[var(--page-field-accent)]/20"
             />
           );
         }
@@ -79,14 +79,14 @@ export const FieldInputs: React.FC<FieldInputsProps> = ({
             <label
               key={key}
               style={baseStyle}
-              className="flex cursor-pointer items-center justify-center rounded-[2px] border border-[#1d4ed8]/40 bg-[#eff6ff] transition-colors hover:bg-[#dbeafe]"
+              className="flex cursor-pointer items-center justify-center rounded-[2px] border border-[var(--page-field-accent)]/40 bg-[var(--page-field-tint)] transition-colors hover:bg-[var(--page-field-tint-hover)]"
             >
               <input
                 type="checkbox"
                 aria-label={field.name}
                 checked={checked}
                 onChange={(e) => onChange(field.name, e.target.checked)}
-                className="h-3/4 w-3/4 cursor-pointer accent-[#1d4ed8]"
+                className="h-3/4 w-3/4 cursor-pointer accent-[var(--page-field-accent)]"
               />
             </label>
           );
@@ -99,7 +99,7 @@ export const FieldInputs: React.FC<FieldInputsProps> = ({
             <label
               key={key}
               style={baseStyle}
-              className="flex cursor-pointer items-center justify-center rounded-full border border-[#1d4ed8]/40 bg-[#eff6ff] transition-colors hover:bg-[#dbeafe]"
+              className="flex cursor-pointer items-center justify-center rounded-full border border-[var(--page-field-accent)]/40 bg-[var(--page-field-tint)] transition-colors hover:bg-[var(--page-field-tint-hover)]"
             >
               <input
                 type="radio"
@@ -107,7 +107,7 @@ export const FieldInputs: React.FC<FieldInputsProps> = ({
                 aria-label={`${field.name} ${optionVal}`}
                 checked={checked}
                 onChange={() => onChange(field.name, optionVal)}
-                className="h-3/4 w-3/4 cursor-pointer accent-[#1d4ed8]"
+                className="h-3/4 w-3/4 cursor-pointer accent-[var(--page-field-accent)]"
               />
             </label>
           );
@@ -123,7 +123,7 @@ export const FieldInputs: React.FC<FieldInputsProps> = ({
               value={strVal}
               onChange={(e) => onChange(field.name, e.target.value)}
               style={{ ...baseStyle, fontSize }}
-              className="cursor-pointer rounded-[2px] border border-[#1d4ed8]/35 bg-[#eff6ff] px-1 text-[#111827] transition-colors hover:bg-[#dbeafe] focus:border-[#1d4ed8] focus:bg-white focus:ring-2 focus:ring-[#1d4ed8]/20"
+              className="cursor-pointer rounded-[2px] border border-[var(--page-field-accent)]/35 bg-[var(--page-field-tint)] px-1 text-[var(--page-field-text)] transition-colors hover:bg-[var(--page-field-tint-hover)] focus:border-[var(--page-field-accent)] focus:bg-[var(--page-surface)] focus:ring-2 focus:ring-[var(--page-field-accent)]/20"
             >
               <option value="">—</option>
               {(field.options ?? []).map((opt) => (

@@ -235,7 +235,7 @@ const ThumbnailItem = memo(function ThumbnailItem({
         aria-label={`Jump to page ${index + 1}`}
         aria-current={active ? 'page' : undefined}
         onClick={() => onClick(pageRef.key)}
-        className="cursor-pointer overflow-hidden rounded-[2px] border border-[var(--rule)] bg-white shadow-[0_1px_3px_oklch(13%_0_0_/_0.08)]"
+        className="cursor-pointer overflow-hidden rounded-[2px] border border-[var(--rule)] bg-[var(--page-surface)] [color-scheme:light] shadow-[0_1px_3px_oklch(13%_0_0_/_0.08)]"
       >
         <canvas
           ref={canvasRef}

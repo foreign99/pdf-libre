@@ -535,7 +535,7 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
             height: draftRedactBox.height,
             pointerEvents: 'none',
           }}
-          className="border-2 border-dashed border-[var(--vermilion)] bg-zinc-950/75"
+          className="border-2 border-dashed border-[var(--vermilion)] bg-[var(--page-redact)]/75"
         />
       )}
       {overlays.map((baseOverlay) => {
@@ -571,8 +571,8 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
               }}
               className={`group rounded px-1 py-0.5 transition-shadow ${
                 isSelected
-                  ? 'ring-2 ring-zinc-900 bg-white/85 shadow-sm'
-                  : 'hover:ring-1 hover:ring-zinc-400'
+                  ? 'ring-2 ring-[var(--page-select)] bg-[var(--page-surface)]/85 shadow-sm'
+                  : 'hover:ring-1 hover:ring-[var(--page-hover-ring)]'
               }`}
             >
               {isEditing ? (
@@ -626,9 +626,9 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                     e.stopPropagation();
                     onRemoveOverlay(overlay.id);
                   }}
-                  className="absolute -right-2.5 -top-2.5 flex h-5 w-5 items-center justify-center rounded-full bg-zinc-900 text-white shadow hover:bg-red-600"
+                  className="hit-target [--hit-w:32px] [--hit-h:32px] absolute -right-2.5 -top-2.5 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--page-ink)] text-[var(--page-surface)] shadow hover:bg-[var(--page-danger)]"
                 >
-                  <Trash2 className="h-3 w-3" />
+                  <Trash2 aria-hidden="true" className="h-3 w-3" />
                 </button>
               )}
             </OverlayFrame>
@@ -655,7 +655,7 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                 pointerEvents: 'auto',
               }}
               className={`group cursor-move rounded ${
-                isSelected ? 'ring-2 ring-zinc-900 bg-white/50' : 'hover:ring-1 hover:ring-zinc-400'
+                isSelected ? 'ring-2 ring-[var(--page-select)] bg-[var(--page-surface)]/50' : 'hover:ring-1 hover:ring-[var(--page-hover-ring)]'
               }`}
             >
               <svg viewBox="0 0 1 1" className="h-full w-full" fill="none" aria-hidden="true">
@@ -687,9 +687,9 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                     e.stopPropagation();
                     onRemoveOverlay(overlay.id);
                   }}
-                  className="absolute -right-2.5 -top-2.5 flex h-5 w-5 items-center justify-center rounded-full bg-zinc-900 text-white shadow hover:bg-red-600"
+                  className="hit-target [--hit-w:32px] [--hit-h:32px] absolute -right-2.5 -top-2.5 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--page-ink)] text-[var(--page-surface)] shadow hover:bg-[var(--page-danger)]"
                 >
-                  <Trash2 className="h-3 w-3" />
+                  <Trash2 aria-hidden="true" className="h-3 w-3" />
                 </button>
               )}
             </OverlayFrame>
@@ -731,8 +731,8 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
               }}
               className={`group cursor-move rounded ${
                 isSelected
-                  ? 'ring-2 ring-zinc-900 bg-white/30'
-                  : 'hover:ring-1 hover:ring-zinc-400'
+                  ? 'ring-2 ring-[var(--page-select)] bg-[var(--page-surface)]/30'
+                  : 'hover:ring-1 hover:ring-[var(--page-hover-ring)]'
               }`}
             >
               <div
@@ -775,9 +775,9 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                       e.stopPropagation();
                       onRemoveOverlay(overlay.id);
                     }}
-                    className="absolute -right-2.5 -top-2.5 flex h-5 w-5 items-center justify-center rounded-full bg-zinc-900 text-white shadow hover:bg-red-600"
+                    className="hit-target [--hit-w:32px] [--hit-h:32px] absolute -right-2.5 -top-2.5 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--page-ink)] text-[var(--page-surface)] shadow hover:bg-[var(--page-danger)]"
                   >
-                    <Trash2 className="h-3 w-3" />
+                    <Trash2 aria-hidden="true" className="h-3 w-3" />
                   </button>
                   <button
                     type="button"
@@ -785,7 +785,7 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                     aria-label="Resize signature"
                     onClick={(e) => e.stopPropagation()}
                     onPointerDown={(e) => startDrag(e, overlay, 'resize')}
-                    className={`absolute h-3.5 w-3.5 rounded-sm border-2 border-white bg-zinc-900 shadow ${resizeHandlePositionClass(rotDelta)}`}
+                    className={`hit-target [--hit-w:32px] [--hit-h:32px] absolute h-3.5 w-3.5 rounded-sm border-2 border-[var(--page-surface)] bg-[var(--page-ink)] shadow ${resizeHandlePositionClass(rotDelta)}`}
                   />
                 </>
               )}
@@ -808,14 +808,14 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                 height: Math.max(10, box.height),
                 pointerEvents: 'auto',
               }}
-              className={`group flex cursor-move items-center justify-center bg-zinc-950 transition-shadow ${
+              className={`group flex cursor-move items-center justify-center bg-[var(--page-redact)] transition-shadow ${
                 isSelected
                   ? 'ring-2 ring-[var(--vermilion)] shadow-md'
                   : 'border border-dashed border-[var(--vermilion)]/85 hover:ring-1 hover:ring-[var(--vermilion)]'
               }`}
             >
               {box.width >= 56 && box.height >= 16 && (
-                <span className="pointer-events-none select-none font-mono-label text-[8px] tracking-[0.14em] text-white/75 opacity-0 transition-opacity group-hover:opacity-100">
+                <span className="pointer-events-none select-none font-mono-label text-[8px] tracking-[0.14em] text-[var(--page-surface)]/75 opacity-0 transition-opacity group-hover:opacity-100">
                   REDACT
                 </span>
               )}
@@ -830,9 +830,9 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                       e.stopPropagation();
                       onRemoveOverlay(overlay.id);
                     }}
-                    className="absolute -right-2.5 -top-2.5 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--vermilion)] text-white shadow hover:brightness-110"
+                    className="hit-target [--hit-w:32px] [--hit-h:32px] absolute -right-2.5 -top-2.5 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--vermilion)] text-[var(--page-surface)] shadow hover:brightness-110"
                   >
-                    <Trash2 className="h-3 w-3" />
+                    <Trash2 aria-hidden="true" className="h-3 w-3" />
                   </button>
                   <button
                     type="button"
@@ -840,7 +840,7 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                     aria-label="Resize redaction"
                     onClick={(e) => e.stopPropagation()}
                     onPointerDown={(e) => startDrag(e, overlay, 'resize')}
-                    className={`absolute h-3.5 w-3.5 rounded-sm border-2 border-white bg-[var(--vermilion)] shadow ${resizeHandlePositionClass(rotDelta)}`}
+                    className={`hit-target [--hit-w:32px] [--hit-h:32px] absolute h-3.5 w-3.5 rounded-sm border-2 border-[var(--page-surface)] bg-[var(--vermilion)] shadow ${resizeHandlePositionClass(rotDelta)}`}
                   />
                 </>
               )}

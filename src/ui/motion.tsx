@@ -23,7 +23,7 @@ export const MorphExportIcon: React.FC<{
         strokeLinecap="round"
         strokeLinejoin="round"
         aria-hidden="true"
-        className={`${className} shrink-0 text-white`}
+        className={`${className} shrink-0 text-[var(--cobalt-fg)]`}
         initial={{ opacity: 0, scale: 0.85 }}
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.85 }}
@@ -44,7 +44,7 @@ export const MorphExportIcon: React.FC<{
         strokeWidth="1.7"
         strokeLinecap="round"
         aria-hidden="true"
-        className={`${className} shrink-0 text-white`}
+        className={`${className} shrink-0 text-[var(--cobalt-fg)]`}
         initial={{ opacity: 0, scale: 0.85 }}
         animate={{ opacity: 1, scale: 1, rotate: 360 }}
         exit={{ opacity: 0, scale: 0.85 }}

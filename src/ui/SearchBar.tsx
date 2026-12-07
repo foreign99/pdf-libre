@@ -59,7 +59,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: -8, scale: 0.98 }}
           transition={SPRING_FAST}
-          className="fixed right-5 top-[64px] z-30 flex items-center gap-1.5 rounded-xl border border-[var(--rule-strong)] bg-[var(--paper-raised)] px-2.5 py-1.5 shadow-[0_14px_34px_rgba(17,24,39,0.18)]"
+          className="fixed right-2 top-[64px] z-30 flex max-w-[calc(100vw-1rem)] items-center gap-1.5 [@media(pointer:coarse)]:gap-2.5 sm:right-5 rounded-xl border border-[var(--rule-strong)] bg-[var(--paper-raised)] px-2.5 py-1.5 shadow-[0_14px_34px_rgba(17,24,39,0.18)]"
         >
           <Search className="size-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
           <input
@@ -76,7 +76,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
             }}
             placeholder="Find in document…"
             aria-label="Find in document"
-            className="w-44 bg-transparent text-xs text-[var(--ink)] placeholder:text-[var(--text-faint)] outline-none sm:w-56"
+            className="w-28 min-w-0 bg-transparent text-xs text-[var(--ink)] placeholder:text-[var(--text-faint)] outline-none min-[420px]:w-44 sm:w-56"
           />
 
           <span
@@ -98,7 +98,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
             onClick={onPrev}
             aria-label="Previous match"
             title="Previous match (Shift+Enter)"
-            className="flex size-6 cursor-pointer items-center justify-center rounded text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-40"
+            className="hit-target [--hit-w:34px] flex size-6 cursor-pointer items-center justify-center rounded text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-40"
           >
             <ChevronUp className="size-3.5" aria-hidden="true" />
           </button>
@@ -108,7 +108,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
             onClick={onNext}
             aria-label="Next match"
             title="Next match (Enter)"
-            className="flex size-6 cursor-pointer items-center justify-center rounded text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-40"
+            className="hit-target [--hit-w:34px] flex size-6 cursor-pointer items-center justify-center rounded text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-40"
           >
             <ChevronDown className="size-3.5" aria-hidden="true" />
           </button>
@@ -117,7 +117,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
             onClick={onClose}
             aria-label="Close find bar"
             title="Close (Esc)"
-            className="flex size-6 cursor-pointer items-center justify-center rounded text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)]"
+            className="hit-target [--hit-w:34px] flex size-6 cursor-pointer items-center justify-center rounded text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)]"
           >
             <X className="size-3.5" aria-hidden="true" />
           </button>

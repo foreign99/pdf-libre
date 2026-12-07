@@ -195,7 +195,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         ref={trackRef}
         role="toolbar"
         aria-label="Editing tools"
-        className="track-recess flex min-w-0 items-center lg:shrink-0 gap-0.5 overflow-x-auto rounded-lg p-[3px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="track-recess scroll-fade-x flex min-w-0 items-center max-lg:pr-5 lg:shrink-0 gap-0.5 overflow-x-auto rounded-lg p-[3px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {tools.map((t) => {
           const active = activeTool === t.id;
@@ -274,13 +274,13 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
         <div role="group"
           aria-label="Zoom"
-          className="hidden items-center rounded-md border border-[var(--rule-strong)] bg-[var(--paper-raised)] px-0.5 py-0.5 md:flex">
+          className="hidden items-center rounded-md border border-[var(--rule-strong)] bg-[var(--paper-raised)] px-0.5 py-0.5 md:flex [@media(pointer:coarse)]:gap-2">
           <button
             type="button"
             aria-label="Zoom out"
             title="Zoom out"
             onClick={onZoomOut}
-            className="flex size-6 cursor-pointer items-center justify-center rounded text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)]"
+            className="hit-target flex size-6 cursor-pointer items-center justify-center rounded text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)]"
           >
             <ZoomOut className="size-3.5" aria-hidden="true" />
           </button>
@@ -292,7 +292,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             aria-label="Zoom in"
             title="Zoom in"
             onClick={onZoomIn}
-            className="flex size-6 cursor-pointer items-center justify-center rounded text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)]"
+            className="hit-target [--hit-w:32px] flex size-6 cursor-pointer items-center justify-center rounded text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)]"
           >
             <ZoomIn className="size-3.5" aria-hidden="true" />
           </button>
@@ -302,7 +302,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             aria-pressed={fitMode}
             title="Fit width"
             onClick={onFitWidth}
-            className={`flex size-6 cursor-pointer items-center justify-center rounded transition ${
+            className={`hit-target [--hit-w:32px] flex size-6 cursor-pointer items-center justify-center rounded transition ${
               fitMode
                 ? 'bg-[var(--cobalt-tint)] text-[var(--cobalt-ink)]'
                 : 'text-[var(--text-muted)] hover:bg-[var(--paper-well)] hover:text-[var(--ink)]'
@@ -318,7 +318,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           aria-pressed={searchOpen}
           aria-label="Find in document"
           title="Find in document (Ctrl+F)"
-          className={`hidden size-7 cursor-pointer items-center justify-center rounded-md transition md:flex ${
+          className={`hit-target [--hit-w:36px] hidden size-7 cursor-pointer items-center justify-center rounded-md transition md:flex ${
             searchOpen
               ? 'bg-[var(--cobalt-tint)] text-[var(--cobalt-ink)]'
               : 'text-[var(--text-muted)] hover:bg-[var(--paper-well)] hover:text-[var(--ink)]'
@@ -343,7 +343,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           aria-pressed={theme === 'dark'}
           aria-label={theme === 'dark' ? 'Switch to light archival paper theme' : 'Switch to obsidian dark theme'}
           title={theme === 'dark' ? 'Archival Paper' : 'Obsidian Dark'}
-          className="hidden size-7 cursor-pointer items-center justify-center rounded-md text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)] md:flex"
+          className="hit-target [--hit-w:36px] hidden size-7 cursor-pointer items-center justify-center rounded-md text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)] md:flex"
         >
           {theme === 'dark' ? <Sun className="size-3.5" aria-hidden="true" /> : <Moon className="size-3.5" aria-hidden="true" />}
         </button>
@@ -394,7 +394,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         <button
           type="button"
           onClick={onOpenExport}
-          className="btn-tactile-ink inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-white sm:px-3.5 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"
+          className="btn-tactile-ink inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-[var(--cobalt-fg)] sm:px-3.5 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"
         >
           <MorphExportIcon status={exportStatus} />
           <span className="max-sm:sr-only">

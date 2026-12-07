@@ -56,3 +56,34 @@ describe.each(Object.entries(THEMES))('%s theme contrast', (_name, selector) => 
     expect(ratio).toBeGreaterThanOrEqual(AA);
   });
 });
+
+describe.each(Object.entries(THEMES))('%s theme instrument bar contrast', (_name, selector) => {
+  const tokens = readTokens(selector);
+  const pairs = [
+    ['--instrument-text', '--instrument'],
+    ['--instrument-text', '--instrument-raised'],
+    ['--instrument-muted', '--instrument'],
+    ['--instrument-muted', '--instrument-raised'],
+  ] as const;
+
+  it.each(pairs)('%s on %s is at least 4.5:1', (fg, bg) => {
+    expect(contrast(tokens.get(fg)!, tokens.get(bg)!)).toBeGreaterThanOrEqual(AA);
+  });
+});
+
+describe('page-context tokens (never themed)', () => {
+  const light = readTokens(':root');
+  const dark = readTokens('[data-theme="dark"]');
+
+  it('are not redefined in the dark theme', () => {
+    expect([...dark.keys()].filter((k) => k.startsWith('--page-') || k === '--search-hit')).toEqual([]);
+  });
+
+  it.each([
+    ['--page-field-text', '--page-field-tint'],
+    ['--page-field-text', '--page-field-tint-hover'],
+    ['--page-field-text', '--page-surface'],
+  ] as const)('%s on %s is at least 4.5:1', (fg, bg) => {
+    expect(contrast(light.get(fg)!, light.get(bg)!)).toBeGreaterThanOrEqual(AA);
+  });
+});

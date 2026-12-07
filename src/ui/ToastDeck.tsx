@@ -129,9 +129,9 @@ export const ToastDeck: React.FC<{
                   type="button"
                   aria-label="Dismiss notification"
                   onClick={() => onDismiss(toast.id)}
-                  className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-[3px] text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)]"
+                  className="hit-target flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-[3px] text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)]"
                 >
-                  <X className="h-3 w-3" />
+                  <X aria-hidden="true" className="h-3 w-3" />
                 </button>
               </motion.div>
             );

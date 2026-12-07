@@ -146,7 +146,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                       <span className="font-medium">{action.title}</span>
                       <span
                         className={`shrink-0 font-mono-ui text-xs ${
-                          active ? 'text-white/80' : 'text-[var(--text-muted)]'
+                          active ? 'text-[var(--cobalt-fg)]/80' : 'text-[var(--text-muted)]'
                         }`}
                       >
                         {action.hint}
