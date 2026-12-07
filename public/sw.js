@@ -19,7 +19,7 @@ async function precache(cache, url) {
   await cache.put(url, res);
 }
 
-// No skipWaiting(): a new version waits until every tab of the app is closed. Open tabs keep their old
+// No immediate takeover: a new version waits until every tab of the app is closed. Open tabs keep their old
 // worker and cache, so their later lazy requests for old hashed chunks still resolve.
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -69,7 +69,7 @@ self.addEventListener('fetch', (event) => {
     caches.open(CACHE_NAME).then((cache) => cache.match(req, MATCH)).then((cached) => {
       if (cached) return cached;
       return fetch(req).then((res) => {
-        // SPA fallbacks answer missing assets with index.html and 200; never store that under an asset URL.
+        // SPA fallbacks answer missing assets with the HTML shell and 200; never store that under an asset URL.
         const isHtml = (res.headers.get('Content-Type') || '').toLowerCase().includes('text/html');
         if (res.ok && res.type === 'basic' && !res.redirected && !isHtml) {
           const clone = res.clone();
