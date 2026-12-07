@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pdf-libre-v3';
+const CACHE_NAME = 'pdf-libre-__BUILD_ID__';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
