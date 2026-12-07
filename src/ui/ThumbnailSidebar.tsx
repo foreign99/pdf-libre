@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useRef } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { GripVertical, RotateCw, Trash2, FilePlus2 } from 'lucide-react';
 import type { PageRef, QuarterTurn, Source, SourceId } from '../state/doc-state';
@@ -17,14 +17,14 @@ interface ThumbnailSidebarProps {
   activePageKey: string | null;
   selectedPageKeys: Set<string>;
   onTogglePageSelect: (key: string) => void;
-  onScrollToPage: (key: string) => void;
-  onRotatePage: (key: string) => void;
+  onActivatePage: (key: string) => void;
+  onRotatePage: (key: string, delta: 90) => void;
   onDeletePage: (key: string) => void;
   onReorderPages: (fromIndex: number, toIndex: number) => void;
   onAddMorePdfs: () => void;
 }
 
-const ThumbnailItem: React.FC<{
+interface ThumbnailItemProps {
   pageRef: PageRef;
   index: number;
   sourceRotation: QuarterTurn;
@@ -32,14 +32,16 @@ const ThumbnailItem: React.FC<{
   active: boolean;
   selected: boolean;
   canDelete: boolean;
-  onToggleSelect: () => void;
-  onClick: () => void;
-  onRotate: () => void;
-  onDelete: () => void;
-  onDragStart: () => void;
+  onToggleSelect: (key: string) => void;
+  onClick: (key: string) => void;
+  onRotate: (key: string) => void;
+  onDelete: (key: string) => void;
+  onDragStart: (index: number) => void;
   onDragOver: (e: React.DragEvent) => void;
-  onDrop: () => void;
-}> = ({
+  onDrop: (index: number) => void;
+}
+
+const ThumbnailItem = memo(function ThumbnailItem({
   pageRef,
   index,
   sourceRotation,
@@ -54,7 +56,7 @@ const ThumbnailItem: React.FC<{
   onDragStart,
   onDragOver,
   onDrop,
-}) => {
+}: ThumbnailItemProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const jumpRef = useRef<HTMLButtonElement>(null);
   const near = useNearViewport(jumpRef, { rootMargin: THUMB_ROOT_MARGIN });
@@ -114,9 +116,9 @@ const ThumbnailItem: React.FC<{
   return (
     <div
       draggable
-      onDragStart={onDragStart}
+      onDragStart={() => onDragStart(index)}
       onDragOver={onDragOver}
-      onDrop={onDrop}
+      onDrop={() => onDrop(index)}
       className={`group relative flex flex-col items-center rounded-lg border p-2 transition-colors ${
         active
           ? 'border-[var(--cobalt-ink)] bg-[var(--cobalt-tint)]'
@@ -137,7 +139,7 @@ const ThumbnailItem: React.FC<{
             aria-label={`Select page ${index + 1} for export`}
             title="Select page for split/extract"
             checked={selected}
-            onChange={onToggleSelect}
+            onChange={() => onToggleSelect(pageRef.key)}
             className="h-3.5 w-3.5 cursor-pointer accent-[var(--cobalt)]"
           />
         </div>
@@ -149,7 +151,7 @@ const ThumbnailItem: React.FC<{
             title="Rotate 90° clockwise"
             onClick={(e) => {
               e.stopPropagation();
-              onRotate();
+              onRotate(pageRef.key);
             }}
             className="cursor-pointer rounded-[3px] p-1 text-[var(--text-muted)] hover:bg-[var(--paper-muted)] hover:text-[var(--ink)]"
           >
@@ -162,7 +164,7 @@ const ThumbnailItem: React.FC<{
               title="Delete page"
               onClick={(e) => {
                 e.stopPropagation();
-                onDelete();
+                onDelete(pageRef.key);
               }}
               className="cursor-pointer rounded-[3px] p-1 text-[var(--text-muted)] hover:bg-[var(--vermilion)]/12 hover:text-[var(--vermilion)]"
             >
@@ -178,7 +180,7 @@ const ThumbnailItem: React.FC<{
         type="button"
         aria-label={`Jump to page ${index + 1}`}
         aria-current={active ? 'page' : undefined}
-        onClick={onClick}
+        onClick={() => onClick(pageRef.key)}
         className="cursor-pointer overflow-hidden rounded-[2px] border border-[var(--rule)] bg-white shadow-[0_1px_3px_oklch(13%_0_0_/_0.08)]"
       >
         <canvas
@@ -207,7 +209,7 @@ const ThumbnailItem: React.FC<{
       </div>
     </div>
   );
-};
+});
 
 export const ThumbnailSidebar: React.FC<ThumbnailSidebarProps> = ({
   pages,
@@ -216,13 +218,35 @@ export const ThumbnailSidebar: React.FC<ThumbnailSidebarProps> = ({
   activePageKey,
   selectedPageKeys,
   onTogglePageSelect,
-  onScrollToPage,
+  onActivatePage,
   onRotatePage,
   onDeletePage,
   onReorderPages,
   onAddMorePdfs,
 }) => {
-  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  // A ref, not state: starting a drag must not re-render every thumbnail.
+  const dragFromRef = useRef<number | null>(null);
+
+  const handleClick = useCallback(
+    (key: string) => {
+      onActivatePage(key);
+      document.getElementById(`page-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
+    [onActivatePage],
+  );
+  const handleRotate = useCallback((key: string) => onRotatePage(key, 90), [onRotatePage]);
+  const handleDragStart = useCallback((index: number) => {
+    dragFromRef.current = index;
+  }, []);
+  const handleDragOver = useCallback((e: React.DragEvent) => e.preventDefault(), []);
+  const handleDrop = useCallback(
+    (index: number) => {
+      const from = dragFromRef.current;
+      if (from !== null && from !== index) onReorderPages(from, index);
+      dragFromRef.current = null;
+    },
+    [onReorderPages],
+  );
 
   return (
     <aside
@@ -254,18 +278,13 @@ export const ThumbnailSidebar: React.FC<ThumbnailSidebarProps> = ({
               active={activePageKey === pageRef.key}
               selected={selectedPageKeys.has(pageRef.key)}
               canDelete={pages.length > 1}
-              onToggleSelect={() => onTogglePageSelect(pageRef.key)}
-              onClick={() => onScrollToPage(pageRef.key)}
-              onRotate={() => onRotatePage(pageRef.key)}
-              onDelete={() => onDeletePage(pageRef.key)}
-              onDragStart={() => setDragFrom(index)}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={() => {
-                if (dragFrom !== null && dragFrom !== index) {
-                  onReorderPages(dragFrom, index);
-                }
-                setDragFrom(null);
-              }}
+              onToggleSelect={onTogglePageSelect}
+              onClick={handleClick}
+              onRotate={handleRotate}
+              onDelete={onDeletePage}
+              onDragStart={handleDragStart}
+              onDragOver={handleDragOver}
+              onDrop={handleDrop}
             />
           );
         })}

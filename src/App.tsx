@@ -216,11 +216,8 @@ export const App: React.FC = () => {
               activePageKey={snapshot.activePageKey}
               selectedPageKeys={snapshot.selectedPageKeys}
               onTogglePageSelect={session.togglePageSelection}
-              onScrollToPage={(key) => {
-                session.setActivePageKey(key);
-                document.getElementById(`page-${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-              }}
-              onRotatePage={(key) => session.rotatePage(key, 90)}
+              onActivatePage={session.setActivePageKey}
+              onRotatePage={session.rotatePage}
               onDeletePage={session.deletePage}
               onReorderPages={session.reorderPages}
               onAddMorePdfs={openFilePicker}

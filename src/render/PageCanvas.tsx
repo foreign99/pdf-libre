@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy, PageViewport } from 'pdfjs-dist';
 import type {
   FieldInfo,
@@ -7,6 +7,7 @@ import type {
   PageRef,
   QuarterTurn,
   SignatureAsset,
+  SourceId,
   ToolMode,
 } from '../state/doc-state';
 import { normalizeQuarterTurn } from '../geometry';
@@ -40,14 +41,14 @@ interface PageCanvasProps {
   textSize: number;
   selectedOverlayId: string | null;
   onSelectOverlay: (id: string | null) => void;
-  onFieldChange: (fieldName: string, value: FieldValue) => void;
-  onAddOverlay: (overlay: Overlay) => void;
-  onUpdateOverlay: (id: string, updater: (o: Overlay) => Overlay) => void;
-  onRemoveOverlay: (id: string) => void;
+  onFieldChange: (sourceId: SourceId, fieldName: string, value: FieldValue) => void;
+  onAddOverlay: (pageKey: string, overlay: Overlay) => void;
+  onUpdateOverlay: (pageKey: string, id: string, updater: (o: Overlay) => Overlay) => void;
+  onRemoveOverlay: (pageKey: string, id: string) => void;
   onNeedSignature: () => void;
 }
 
-export const PageCanvas: React.FC<PageCanvasProps> = ({
+const PageCanvasImpl: React.FC<PageCanvasProps> = ({
   pageRef,
   pageNumber,
   pdfDoc,
@@ -65,10 +66,10 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   textSize,
   selectedOverlayId,
   onSelectOverlay,
-  onFieldChange,
-  onAddOverlay,
-  onUpdateOverlay,
-  onRemoveOverlay,
+  onFieldChange: onFieldChangeById,
+  onAddOverlay: onAddOverlayByKey,
+  onUpdateOverlay: onUpdateOverlayByKey,
+  onRemoveOverlay: onRemoveOverlayByKey,
   onNeedSignature,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -81,6 +82,24 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   const lastScrolledMatch = useRef<string | null>(null);
 
   const totalRotation = normalizeQuarterTurn(sourceRotation + pageRef.extraRotation);
+
+  const { key: pageKey, sourceId } = pageRef;
+  const onFieldChange = useCallback(
+    (fieldName: string, value: FieldValue) => onFieldChangeById(sourceId, fieldName, value),
+    [onFieldChangeById, sourceId],
+  );
+  const onAddOverlay = useCallback(
+    (overlay: Overlay) => onAddOverlayByKey(pageKey, overlay),
+    [onAddOverlayByKey, pageKey],
+  );
+  const onUpdateOverlay = useCallback(
+    (id: string, updater: (o: Overlay) => Overlay) => onUpdateOverlayByKey(pageKey, id, updater),
+    [onUpdateOverlayByKey, pageKey],
+  );
+  const onRemoveOverlay = useCallback(
+    (id: string) => onRemoveOverlayByKey(pageKey, id),
+    [onRemoveOverlayByKey, pageKey],
+  );
 
   useEffect(() => {
     if (!pdfDoc || !near) return;
@@ -294,3 +313,5 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     </div>
   );
 };
+
+export const PageCanvas = memo(PageCanvasImpl);
