@@ -8,6 +8,7 @@ import {
   Moon,
   MousePointer2,
   PenTool,
+  Layers,
   Redo2,
   Search,
   Sun,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react';
 import type { ToolMode } from '../state/doc-state';
 import { useDialogScope } from './dialog-scope';
+import { ToolbarMoreMenu } from './ToolbarMoreMenu';
 import {
   MorphExportIcon,
   SPRING_FAST,
@@ -60,6 +62,7 @@ interface ToolbarProps {
   onOpenCommandMenu: () => void;
   searchOpen?: boolean;
   onOpenSearch: () => void;
+  onOpenPages: () => void;
 }
 
 export const Toolbar: React.FC<ToolbarProps> = ({
@@ -86,9 +89,22 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onOpenCommandMenu,
   searchOpen = false,
   onOpenSearch,
+  onOpenPages,
 }) => {
   const [showPrivacy, setShowPrivacy] = useState(false);
   const privacyRef = useRef<HTMLDivElement>(null);
+  const trackRef = useRef<HTMLDivElement>(null);
+
+  // Keep the active tool visible when the track scrolls on narrow screens.
+  useEffect(() => {
+    const track = trackRef.current;
+    const active = track?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!track || !active) return;
+    const t = track.getBoundingClientRect();
+    const b = active.getBoundingClientRect();
+    if (b.left < t.left) track.scrollLeft -= t.left - b.left + 8;
+    else if (b.right > t.right) track.scrollLeft += b.right - t.right + 8;
+  }, [activeTool]);
 
   useDialogScope({
     open: showPrivacy,
@@ -127,36 +143,47 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
   return (
     <header
-      className="sticky top-0 z-30 flex h-[52px] items-center justify-between gap-3 border-b border-[var(--rule)] px-4 backdrop-blur-md"
+      className="sticky top-0 z-30 flex h-[52px] items-center justify-between gap-1.5 border-b border-[var(--rule)] px-2 backdrop-blur-md md:gap-3 md:px-4"
       style={{ backgroundColor: 'var(--header-bg)' }}
     >
       {/* Left: Cobalt Brand + Filename + Close */}
-      <div className="flex min-w-0 items-center gap-3">
-        <div className="flex min-w-0 items-center gap-2.5">
+      <div className="flex min-w-0 shrink-0 items-center gap-3 md:shrink">
+        <button
+          type="button"
+          onClick={onOpenPages}
+          aria-label={`Pages (${pageCount})`}
+          aria-haspopup="dialog"
+          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-[var(--rule-strong)] bg-[var(--paper-raised)] px-2 font-mono-ui text-xs font-medium text-[var(--ink)] transition hover:bg-[var(--paper-well)] md:hidden [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10 [@media(pointer:coarse)]:justify-center"
+        >
+          <Layers className="size-3.5" aria-hidden="true" />
+          {pageCount}
+        </button>
+
+        <div className="hidden min-w-0 items-center gap-2.5 md:flex">
           <div className="flex size-6 shrink-0 items-center justify-center rounded-[4px] bg-[var(--cobalt)] font-mono-ui text-xs font-medium text-[var(--cobalt-fg)]">
             PL
           </div>
-          <div className="hidden min-w-0 sm:flex sm:items-center sm:gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <span
               title={docTitle}
               className="max-w-[210px] truncate text-xs font-semibold text-[var(--ink)]"
             >
               {docTitle}
             </span>
-            <span className="font-mono-ui text-xs text-[var(--text-faint)]">
+            <span className="shrink-0 whitespace-nowrap font-mono-ui text-xs text-[var(--text-faint)]">
               {pageCount} {pageCount === 1 ? 'pg' : 'pgs'}
             </span>
           </div>
         </div>
 
-        <div className="hidden h-4 w-px bg-[var(--rule)] sm:block" />
+        <div className="hidden h-4 w-px bg-[var(--rule)] md:block" />
 
         <button
           type="button"
           onClick={onCloseDocument}
           aria-label="Close document and clear memory"
           title="Close document and clear RAM"
-          className="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)]"
+          className="hidden cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)] md:inline-flex"
         >
           <FolderX className="size-3.5" aria-hidden="true" />
           <span className="hidden lg:inline">Close</span>
@@ -165,9 +192,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
       {/* Center: Tactile Recessed Tool Track */}
       <div
+        ref={trackRef}
         role="toolbar"
         aria-label="Editing tools"
-        className="track-recess flex items-center gap-0.5 rounded-lg p-[3px]"
+        className="track-recess flex min-w-0 items-center lg:shrink-0 gap-0.5 overflow-x-auto rounded-lg p-[3px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {tools.map((t) => {
           const active = activeTool === t.id;
@@ -188,7 +216,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   onSelectTool(t.id);
                 }
               }}
-              className={`relative inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs transition-colors ${
+              className={`relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs transition-colors [@media(pointer:coarse)]:min-h-10 [@media(pointer:coarse)]:min-w-10 ${
                 active
                   ? 'font-semibold text-[var(--ink)]'
                   : 'font-medium text-[var(--text-muted)] hover:text-[var(--ink)]'
@@ -212,7 +240,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   />
                 )}
                 {t.icon}
-                <span className="hidden md:inline">{t.label}</span>
+                <span className="hidden lg:inline">{t.label}</span>
               </span>
             </button>
           );
@@ -220,15 +248,15 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       </div>
 
       {/* Right: Undo/Redo, Zoom, Theme, Cmd+K, Local Privacy, Export */}
-      <div className="flex items-center gap-1.5 sm:gap-2">
-        <div className="hidden items-center gap-0.5 sm:flex">
+      <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+        <div className="flex items-center gap-0.5">
           <button
             type="button"
             disabled={!canUndo}
             onClick={onUndo}
             aria-label="Undo"
             title="Undo (Ctrl+Z)"
-            className="flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--ink)] transition hover:bg-[var(--paper-well)] disabled:cursor-not-allowed disabled:text-[var(--text-disabled)] disabled:hover:bg-transparent"
+            className="flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--ink)] transition hover:bg-[var(--paper-well)] disabled:cursor-not-allowed disabled:text-[var(--text-disabled)] disabled:hover:bg-transparent [@media(pointer:coarse)]:size-10"
           >
             <Undo2 className="size-3.5" aria-hidden="true" />
           </button>
@@ -238,7 +266,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             onClick={onRedo}
             aria-label="Redo"
             title="Redo (Ctrl+Shift+Z)"
-            className="flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--ink)] transition hover:bg-[var(--paper-well)] disabled:cursor-not-allowed disabled:text-[var(--text-disabled)] disabled:hover:bg-transparent"
+            className="flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--ink)] transition hover:bg-[var(--paper-well)] disabled:cursor-not-allowed disabled:text-[var(--text-disabled)] disabled:hover:bg-transparent [@media(pointer:coarse)]:size-10"
           >
             <Redo2 className="size-3.5" aria-hidden="true" />
           </button>
@@ -246,7 +274,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
         <div role="group"
           aria-label="Zoom"
-          className="flex items-center rounded-md border border-[var(--rule-strong)] bg-[var(--paper-raised)] px-0.5 py-0.5">
+          className="hidden items-center rounded-md border border-[var(--rule-strong)] bg-[var(--paper-raised)] px-0.5 py-0.5 md:flex">
           <button
             type="button"
             aria-label="Zoom out"
@@ -290,7 +318,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           aria-pressed={searchOpen}
           aria-label="Find in document"
           title="Find in document (Ctrl+F)"
-          className={`flex size-7 cursor-pointer items-center justify-center rounded-md transition ${
+          className={`hidden size-7 cursor-pointer items-center justify-center rounded-md transition md:flex ${
             searchOpen
               ? 'bg-[var(--cobalt-tint)] text-[var(--cobalt-ink)]'
               : 'text-[var(--text-muted)] hover:bg-[var(--paper-well)] hover:text-[var(--ink)]'
@@ -315,7 +343,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           aria-pressed={theme === 'dark'}
           aria-label={theme === 'dark' ? 'Switch to light archival paper theme' : 'Switch to obsidian dark theme'}
           title={theme === 'dark' ? 'Archival Paper' : 'Obsidian Dark'}
-          className="flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)]"
+          className="hidden size-7 cursor-pointer items-center justify-center rounded-md text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)] md:flex"
         >
           {theme === 'dark' ? <Sun className="size-3.5" aria-hidden="true" /> : <Moon className="size-3.5" aria-hidden="true" />}
         </button>
@@ -366,10 +394,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         <button
           type="button"
           onClick={onOpenExport}
-          className="btn-tactile-ink inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold text-white"
+          className="btn-tactile-ink inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-white sm:px-3.5 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10"
         >
           <MorphExportIcon status={exportStatus} />
-          <span>
+          <span className="max-sm:sr-only">
             {exportStatus === 'exporting'
               ? 'Exporting…'
               : exportStatus === 'done'
@@ -377,6 +405,19 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 : 'Export'}
           </span>
         </button>
+
+        <ToolbarMoreMenu
+          scale={scale}
+          fitMode={fitMode}
+          searchOpen={searchOpen}
+          theme={theme}
+          onZoomIn={onZoomIn}
+          onZoomOut={onZoomOut}
+          onFitWidth={onFitWidth}
+          onOpenSearch={onOpenSearch}
+          onToggleTheme={onToggleTheme}
+          onCloseDocument={onCloseDocument}
+        />
       </div>
     </header>
   );

@@ -1,17 +1,18 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { AlertTriangle } from 'lucide-react';
 import { useActivePageObserver, useDocumentSession } from './state/document-session';
 import type { ExportRequest } from './export/export-pipeline';
 import { useDocumentSearch } from './render/use-document-search';
 import { PageList } from './render/PageList';
 import { Dropzone, type QuickIntent } from './ui/Dropzone';
 import { Toolbar } from './ui/Toolbar';
-import { ThumbnailSidebar } from './ui/ThumbnailSidebar';
+import { ThumbnailSidebar, type PageManagerProps } from './ui/ThumbnailSidebar';
+import { PagesSheet } from './ui/PagesSheet';
 import { SignatureModal } from './ui/SignatureModal';
 import { ExportModal, type ExportInitialMode } from './ui/ExportModal';
 import { PasswordModal } from './ui/PasswordModal';
 import { CommandPalette } from './ui/CommandPalette';
 import { SearchBar } from './ui/SearchBar';
+import { StatusBanners } from './ui/StatusBanners';
 import { ToastDeck } from './ui/ToastDeck';
 import { ToolPill } from './ui/ToolPill';
 import { useTheme } from './ui/use-theme';
@@ -28,6 +29,7 @@ export const App: React.FC = () => {
   const [signatureModalOpen, setSignatureModalOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [cmdkOpen, setCmdkOpen] = useState(false);
+  const [pagesOpen, setPagesOpen] = useState(false);
   const [exportInitialMode, setExportInitialMode] = useState<ExportInitialMode | undefined>(undefined);
 
   const { theme, toggleTheme } = useTheme();
@@ -53,6 +55,7 @@ export const App: React.FC = () => {
   );
   const openSignatureModal = useCallback(() => setSignatureModalOpen(true), []);
   const openFilePicker = useCallback(() => mergeInputRef.current?.click(), []);
+  const closePages = useCallback(() => setPagesOpen(false), []);
 
   useActivePageObserver(scrollContainerRef, docState.pages, session.setActivePageKey);
 
@@ -110,6 +113,19 @@ export const App: React.FC = () => {
   );
 
   const hasDocument = docState.pages.length > 0;
+  const pageManager: PageManagerProps = {
+    pages: docState.pages,
+    sources: docState.sources,
+    pdfDocs: snapshot.pdfDocs,
+    activePageKey: snapshot.activePageKey,
+    selectedPageKeys: snapshot.selectedPageKeys,
+    onTogglePageSelect: session.togglePageSelection,
+    onActivatePage: session.setActivePageKey,
+    onRotatePage: session.rotatePage,
+    onDeletePage: session.deletePage,
+    onReorderPages: session.reorderPages,
+    onAddMorePdfs: openFilePicker,
+  };
 
   return (
     <>
@@ -155,6 +171,7 @@ export const App: React.FC = () => {
             onOpenCommandMenu={() => setCmdkOpen(true)}
             searchOpen={search.open}
             onOpenSearch={search.openBar}
+            onOpenPages={() => setPagesOpen(true)}
           />
 
           <SearchBar
@@ -170,58 +187,15 @@ export const App: React.FC = () => {
             onClose={search.closeBar}
           />
 
-          {snapshot.loadError && (
-            <div
-              role="alert"
-              className="flex items-center justify-between border-b border-[var(--vermilion)]/30 bg-[var(--vermilion)]/8 px-4 py-2 text-xs text-[var(--vermilion)]"
-            >
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>{snapshot.loadError}</span>
-              </div>
-              <button
-                type="button"
-                onClick={session.clearLoadError}
-                className="cursor-pointer font-mono-label text-[10px] underline underline-offset-4 hover:opacity-80"
-              >
-                Dismiss
-              </button>
-            </div>
-          )}
-
-          {snapshot.warningBanner && (
-            <div
-              role="status"
-              className="flex items-center justify-between border-b border-[var(--rule)] bg-[var(--paper-well)] px-4 py-2 text-xs text-[var(--ink)]"
-            >
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[var(--vermilion)]" aria-hidden="true" />
-                <span>{snapshot.warningBanner}</span>
-              </div>
-              <button
-                type="button"
-                onClick={session.dismissWarning}
-                className="cursor-pointer font-mono-label text-[10px] text-[var(--text-muted)] underline underline-offset-4 hover:text-[var(--ink)]"
-              >
-                Dismiss
-              </button>
-            </div>
-          )}
+          <StatusBanners
+            loadError={snapshot.loadError}
+            warning={snapshot.warningBanner}
+            onDismissError={session.clearLoadError}
+            onDismissWarning={session.dismissWarning}
+          />
 
           <div className="flex min-h-0 flex-1 overflow-hidden">
-            <ThumbnailSidebar
-              pages={docState.pages}
-              sources={docState.sources}
-              pdfDocs={snapshot.pdfDocs}
-              activePageKey={snapshot.activePageKey}
-              selectedPageKeys={snapshot.selectedPageKeys}
-              onTogglePageSelect={session.togglePageSelection}
-              onActivatePage={session.setActivePageKey}
-              onRotatePage={session.rotatePage}
-              onDeletePage={session.deletePage}
-              onReorderPages={session.reorderPages}
-              onAddMorePdfs={openFilePicker}
-            />
+            <ThumbnailSidebar {...pageManager} />
 
             <PageList
               scrollContainerRef={scrollContainerRef}
@@ -251,6 +225,12 @@ export const App: React.FC = () => {
             onDone={() => session.setActiveTool('select')}
           />
 
+          <PagesSheet
+            {...pageManager}
+            open={pagesOpen}
+            docTitle={snapshot.docTitle}
+            onClose={closePages}
+          />
           <SignatureModal
             open={signatureModalOpen}
             savedSignatures={Object.values(docState.signatures)}
