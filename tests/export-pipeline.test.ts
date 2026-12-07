@@ -512,7 +512,7 @@ describe('triggerFileDownload', () => {
   it('avoids copying full-buffer Uint8Arrays and slices only subviews', async () => {
     const capturedBlobs: Blob[] = [];
     const OriginalBlob = globalThis.Blob;
-    const BlobSpy = vi.fn((parts?: BlobPart[], options?: BlobPropertyBag) => {
+    const BlobSpy = vi.fn(function (parts?: BlobPart[], options?: BlobPropertyBag) {
       const blob = new OriginalBlob(parts, options);
       capturedBlobs.push(blob);
       return blob;
