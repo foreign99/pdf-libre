@@ -38,7 +38,8 @@ interface ToolbarProps {
   onUndo: () => void;
   onRedo: () => void;
   scale: number;
-  onScaleChange: (scale: number) => void;
+  onZoomIn: () => void;
+  onZoomOut: () => void;
   exportStatus?: ExportVisualState;
   onOpenExport: () => void;
   onCloseDocument: () => void;
@@ -61,7 +62,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onUndo,
   onRedo,
   scale,
-  onScaleChange,
+  onZoomIn,
+  onZoomOut,
   exportStatus = 'idle',
   onOpenExport,
   onCloseDocument,
@@ -233,7 +235,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             type="button"
             aria-label="Zoom out"
             title="Zoom out"
-            onClick={() => onScaleChange(Math.max(0.5, Number((scale - 0.15).toFixed(2))))}
+            onClick={onZoomOut}
             className="flex size-6 cursor-pointer items-center justify-center rounded text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)]"
           >
             <ZoomOut className="size-3.5" aria-hidden="true" />
@@ -245,7 +247,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             type="button"
             aria-label="Zoom in"
             title="Zoom in"
-            onClick={() => onScaleChange(Math.min(2.2, Number((scale + 0.15).toFixed(2))))}
+            onClick={onZoomIn}
             className="flex size-6 cursor-pointer items-center justify-center rounded text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)]"
           >
             <ZoomIn className="size-3.5" aria-hidden="true" />
