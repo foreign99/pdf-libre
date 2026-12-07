@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { PDFDocumentProxy } from 'pdfjs-dist';
+import type { RenderDocument } from '../render/pdfjs';
 import {
   asSourceId,
   type DocState,
@@ -81,7 +81,7 @@ export type SessionPdfEngine = Pick<
   'inspectPdf' | 'buildPdfFromImages' | 'createSamplePdf'
 >;
 
-export interface DocumentSessionDeps<TProxy extends RenderProxyLike = PDFDocumentProxy> {
+export interface DocumentSessionDeps<TProxy extends RenderProxyLike = RenderDocument> {
   engine?: SessionPdfEngine;
   openRenderProxy?: (bytes: Uint8Array, password: string) => Promise<TProxy>;
   signatureVault?: SignatureVaultAdapter;
@@ -91,7 +91,7 @@ export interface DocumentSessionDeps<TProxy extends RenderProxyLike = PDFDocumen
   downloadFile?: (bytes: Uint8Array, filename: string, mimeType: string) => void;
 }
 
-export interface DocumentSessionSnapshot<TProxy extends RenderProxyLike = PDFDocumentProxy> {
+export interface DocumentSessionSnapshot<TProxy extends RenderProxyLike = RenderDocument> {
   docState: DocState;
   pdfDocs: Record<SourceId, TProxy>;
   loading: boolean;
@@ -115,7 +115,7 @@ export interface DocumentSessionSnapshot<TProxy extends RenderProxyLike = PDFDoc
   toasts: ToastItem[];
 }
 
-export interface DocumentSession<TProxy extends RenderProxyLike = PDFDocumentProxy> {
+export interface DocumentSession<TProxy extends RenderProxyLike = RenderDocument> {
   getSnapshot(): DocumentSessionSnapshot<TProxy>;
   subscribe(listener: () => void): () => void;
   init(): Promise<void>;
@@ -161,7 +161,7 @@ const defaultSignatureVault: SignatureVaultAdapter = {
 async function defaultOpenRenderProxy(
   bytes: Uint8Array,
   password: string,
-): Promise<PDFDocumentProxy> {
+): Promise<RenderDocument> {
   // Lazy-import pdf.js so Node unit tests never evaluate browser DOM/worker globals.
   const { openPdfForRender } = await import('../render/pdfjs');
   return openPdfForRender(bytes, password);
@@ -209,7 +209,7 @@ function errorMessage(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
 }
 
-export function createDocumentSession<TProxy extends RenderProxyLike = PDFDocumentProxy>(
+export function createDocumentSession<TProxy extends RenderProxyLike = RenderDocument>(
   deps: DocumentSessionDeps<TProxy> = {},
 ): DocumentSession<TProxy> {
   const engine = deps.engine ?? workerPdfEngine;
@@ -1126,15 +1126,15 @@ export function useActivePageObserver(
 }
 
 export interface UseDocumentSessionResult {
-  snapshot: DocumentSessionSnapshot<PDFDocumentProxy>;
-  session: DocumentSession<PDFDocumentProxy>;
+  snapshot: DocumentSessionSnapshot<RenderDocument>;
+  session: DocumentSession<RenderDocument>;
   pngUrls: Record<string, string>;
 }
 
 export function useDocumentSession(): UseDocumentSessionResult {
-  const sessionRef = useRef<DocumentSession<PDFDocumentProxy> | null>(null);
+  const sessionRef = useRef<DocumentSession<RenderDocument> | null>(null);
   if (!sessionRef.current) {
-    sessionRef.current = createDocumentSession<PDFDocumentProxy>();
+    sessionRef.current = createDocumentSession<RenderDocument>();
   }
   const session = sessionRef.current;
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);

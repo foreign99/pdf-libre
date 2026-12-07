@@ -3,12 +3,8 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import './text-layer.css';
 
 // pdf.js 6.x removed PDFDocumentProxy.destroy(); teardown moved to loadingTask.destroy().
-// openPdfForRender restores destroy() on the proxy so callers keep a single teardown call.
-declare module 'pdfjs-dist/types/src/display/api' {
-  interface PDFDocumentProxy {
-    destroy(): Promise<void>;
-  }
-}
+// Only documents opened through openPdfForRender carry destroy(), so the type says so.
+export type RenderDocument = PDFDocumentProxy & { destroy(): Promise<void> };
 
 let workerConfigured = false;
 
@@ -22,8 +18,10 @@ function ensureWorker(): void {
 
 /**
  * Pinned pdf.js document loader (per locked v1 security spec):
- * - no string-eval path: pdf.js 6.x removed `isEvalSupported`; the PostScript function
- *   evaluator is interpreter-only (CVE-2024-4367 class), verified absent from the worker build
+ * - no string-eval path: pdf.js 6.x removed `isEvalSupported` and ships no `eval`/`new Function`
+ *   (the CVE-2024-4367 class). With `useWasm` at its default, Type 4 PostScript functions are
+ *   compiled from a parsed AST to WebAssembly in the worker, which the CSP's
+ *   'wasm-unsafe-eval' permits; `useWasm: false` would force the JS interpreter and JS decoders.
  * - enableXfa: false (prevents XFA runtime surface)
  * - Canvas-only page.render (AnnotationLayer / PDFScriptingManager are never mounted)
  * - self-hosted CMaps, standard fonts, and wasm under /pdfjs/
@@ -31,7 +29,7 @@ function ensureWorker(): void {
 export async function openPdfForRender(
   bytes: Uint8Array,
   password: string,
-): Promise<PDFDocumentProxy> {
+): Promise<RenderDocument> {
   ensureWorker();
   // Clone bytes so pdf.js transferring the buffer to its worker never detaches our Source.bytes
   const copy = new Uint8Array(bytes.byteLength);
@@ -54,7 +52,7 @@ export async function openPdfForRender(
     value: () => loadingTask.destroy(),
     configurable: true,
   });
-  return doc;
+  return doc as RenderDocument;
 }
 
 export const RENDER_ANNOTATION_MODE = pdfjs.AnnotationMode.ENABLE;
