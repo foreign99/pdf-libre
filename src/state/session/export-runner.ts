@@ -18,6 +18,11 @@ export function createExportRunner<TProxy extends RenderProxyLike>(
   ctx: SessionContext<TProxy>,
 ): ExportRunner {
   const { state, deps } = ctx;
+  /**
+   * Settlement of the latest pipeline run. The worker cannot be cancelled, so a cancelled run keeps
+   * its structured-clone copy of the sources until it finishes; the next run waits for that.
+   */
+  let pipelineSettled: Promise<void> | null = null;
 
   function clearResetTimer(): void {
     if (state.exportResetTimer !== null) {
@@ -61,10 +66,24 @@ export function createExportRunner<TProxy extends RenderProxyLike>(
       };
 
       try {
-        const result = await deps.exportPipeline.run(state.history.present, req, {
+        const earlier = pipelineSettled;
+        if (earlier) {
+          await earlier;
+          if (!isCurrent()) return false;
+        }
+        const running = deps.exportPipeline.run(state.history.present, req, {
           onProgress,
           signal: controller.signal,
         });
+        const settled: Promise<void> = running.then(
+          () => undefined,
+          () => undefined,
+        );
+        pipelineSettled = settled;
+        void settled.then(() => {
+          if (pipelineSettled === settled) pipelineSettled = null;
+        });
+        const result = await running;
         if (!isCurrent()) return false;
         deps.downloadFile(result.bytes, result.filename, result.mimeType);
         ctx.appendToast({ ...result.toastMessage, tone: 'success' });
