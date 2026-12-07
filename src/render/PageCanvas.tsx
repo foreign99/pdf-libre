@@ -14,6 +14,13 @@ import { PdfTextLayer, RENDER_ANNOTATION_MODE } from './pdfjs';
 import { computeSegmentViewportRect, type SearchMatch } from './pdf-search';
 import { FieldInputs } from './FieldInputs';
 import { OverlayLayer } from './OverlayLayer';
+import { useNearViewport } from './use-near-viewport';
+
+const PAGE_ROOT_MARGIN = '100% 0px';
+const DEFAULT_PAGE_SIZE = { width: 612, height: 792 };
+
+/** Last measured page size at scale 1, per document, used to size unrendered placeholders. */
+const lastPageSize = new WeakMap<object, { width: number; height: number }>();
 
 interface PageCanvasProps {
   pageRef: PageRef;
@@ -66,25 +73,35 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textLayerRef = useRef<HTMLDivElement>(null);
+  const wrapperRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState<PageViewport | null>(null);
+  const [renderError, setRenderError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const near = useNearViewport(wrapperRef, { rootMargin: PAGE_ROOT_MARGIN });
+  const lastScrolledMatch = useRef<string | null>(null);
 
   const totalRotation = normalizeQuarterTurn(sourceRotation + pageRef.extraRotation);
 
   useEffect(() => {
-    if (!pdfDoc) return;
+    if (!pdfDoc || !near) return;
+    setRenderError(false);
+    const canvas = canvasRef.current;
+    const textContainer = textLayerRef.current;
     let cancelled = false;
     let renderTask: { cancel: () => void; promise: Promise<void> } | null = null;
     let textLayer: InstanceType<typeof PdfTextLayer> | null = null;
+    let pageProxy: { cleanup: () => unknown } | null = null;
 
     (async () => {
       try {
         const page = await pdfDoc.getPage(pageRef.sourcePageIndex + 1);
         if (cancelled) return;
+        pageProxy = page;
 
         const vp = page.getViewport({ scale, rotation: totalRotation });
+        lastPageSize.set(pdfDoc, { width: vp.width / scale, height: vp.height / scale });
         setViewport(vp);
 
-        const canvas = canvasRef.current;
         if (!canvas) return;
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
@@ -106,7 +123,6 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
         if (cancelled) return;
 
         // Mount pdf.js TextLayer so users can select and copy text natively in Fill/Select mode.
-        const textContainer = textLayerRef.current;
         if (textContainer) {
           textContainer.replaceChildren();
           textContainer.style.setProperty('--total-scale-factor', String(vp.scale));
@@ -126,6 +142,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
         ) {
           return;
         }
+        if (!cancelled) setRenderError(true);
       }
     })();
 
@@ -133,12 +150,48 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
       cancelled = true;
       renderTask?.cancel();
       textLayer?.cancel();
-      textLayerRef.current?.replaceChildren();
+      textContainer?.replaceChildren();
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+      pageProxy?.cleanup();
     };
-  }, [pdfDoc, pageRef.sourcePageIndex, scale, totalRotation]);
+  }, [pdfDoc, near, attempt, pageRef.sourcePageIndex, scale, totalRotation]);
+
+  const matchesHere = searchMatches?.some((m) => m.id === activeSearchMatchId) ?? false;
+  const activeId = matchesHere ? activeSearchMatchId : null;
+  useEffect(() => {
+    if (!activeId || !viewport || !near) return;
+    if (lastScrolledMatch.current === activeId) return;
+    const target = wrapperRef.current?.querySelector('[data-active-search-match="true"]');
+    if (!target) return;
+    lastScrolledMatch.current = activeId;
+    target.scrollIntoView({ block: 'center', behavior: 'auto' });
+  }, [activeId, viewport, near]);
+  useEffect(() => {
+    if (!activeId) lastScrolledMatch.current = null;
+  }, [activeId]);
+
+  const viewportCurrent =
+    viewport !== null && viewport.scale === scale && viewport.rotation === totalRotation;
+  const hasSelectedOverlay =
+    selectedOverlayId !== null && pageRef.overlays.some((o) => o.id === selectedOverlayId);
+  const showLayers = viewport !== null && viewportCurrent && (near || hasSelectedOverlay);
+
+  const base = (pdfDoc && lastPageSize.get(pdfDoc)) ?? DEFAULT_PAGE_SIZE;
+  const sizeFromViewport = (() => {
+    if (!viewport) return null;
+    const swap = (viewport.rotation - totalRotation) % 180 !== 0;
+    const k = scale / viewport.scale;
+    return { width: (swap ? viewport.height : viewport.width) * k, height: (swap ? viewport.width : viewport.height) * k };
+  })();
+  const pageWidth = sizeFromViewport ? sizeFromViewport.width : base.width * scale;
+  const pageHeight = sizeFromViewport ? sizeFromViewport.height : base.height * scale;
 
   return (
     <div
+      ref={wrapperRef}
       id={`page-${pageRef.key}`}
       data-page-key={pageRef.key}
       className="relative mx-auto mb-8 flex flex-col items-center"
@@ -146,12 +199,27 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
       <div
         className="page-lift relative overflow-hidden rounded-[2px] border border-[oklch(13%_0_0_/_0.09)] bg-white"
         style={{
-          width: viewport ? viewport.width : 612 * scale,
-          height: viewport ? viewport.height : 792 * scale,
+          width: pageWidth,
+          height: pageHeight,
         }}
       >
-        <canvas ref={canvasRef} className="block" />
-        {viewport && searchMatches && searchMatches.length > 0 && (
+        <canvas ref={canvasRef} width={0} height={0} className="block" />
+        {renderError && (
+          <div
+            role="alert"
+            className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-white/90 text-sm text-[var(--text-muted)]"
+          >
+            <span>Couldn&apos;t render this page</span>
+            <button
+              type="button"
+              onClick={() => setAttempt((n) => n + 1)}
+              className="cursor-pointer rounded border border-[var(--rule-strong)] px-3 py-1 text-[var(--ink)] hover:bg-[var(--paper-muted)]"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+        {viewport && viewportCurrent && searchMatches && searchMatches.length > 0 && (
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[5]">
             {searchMatches.map((match) => {
               const isActive = match.id === activeSearchMatchId;
@@ -188,7 +256,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
             userSelect: activeTool === 'select' ? 'text' : 'none',
           }}
         />
-        {viewport && (
+        {viewport && showLayers && (
           <>
             <FieldInputs
               fields={fields}

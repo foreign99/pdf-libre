@@ -4,6 +4,11 @@ import { GripVertical, RotateCw, Trash2, FilePlus2 } from 'lucide-react';
 import type { PageRef, QuarterTurn, Source, SourceId } from '../state/doc-state';
 import { normalizeQuarterTurn } from '../geometry';
 import { RENDER_ANNOTATION_MODE } from '../render/pdfjs';
+import { useNearViewport } from '../render/use-near-viewport';
+
+const THUMB_WIDTH = 128;
+const THUMB_ROOT_MARGIN = '400px 0px';
+const THUMB_PLACEHOLDER = { width: THUMB_WIDTH, height: Math.round((THUMB_WIDTH * 792) / 612) };
 
 interface ThumbnailSidebarProps {
   pages: PageRef[];
@@ -51,21 +56,25 @@ const ThumbnailItem: React.FC<{
   onDrop,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const jumpRef = useRef<HTMLButtonElement>(null);
+  const near = useNearViewport(jumpRef, { rootMargin: THUMB_ROOT_MARGIN });
   const totalRotation = normalizeQuarterTurn(sourceRotation + pageRef.extraRotation);
 
   useEffect(() => {
-    if (!pdfDoc) return;
+    if (!pdfDoc || !near) return;
+    const canvas = canvasRef.current;
     let cancelled = false;
     let renderTask: { cancel: () => void; promise: Promise<void> } | null = null;
+    let pageProxy: { cleanup: () => unknown } | null = null;
 
     (async () => {
       try {
         const page = await pdfDoc.getPage(pageRef.sourcePageIndex + 1);
         if (cancelled) return;
+        pageProxy = page;
         const baseVp = page.getViewport({ scale: 1, rotation: totalRotation });
         const thumbScale = 128 / Math.max(baseVp.width, 1);
         const vp = page.getViewport({ scale: thumbScale, rotation: totalRotation });
-        const canvas = canvasRef.current;
         if (!canvas) return;
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
@@ -92,8 +101,13 @@ const ThumbnailItem: React.FC<{
     return () => {
       cancelled = true;
       renderTask?.cancel();
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+      pageProxy?.cleanup();
     };
-  }, [pdfDoc, pageRef.sourcePageIndex, totalRotation]);
+  }, [pdfDoc, near, pageRef.sourcePageIndex, totalRotation]);
 
   const pageNumLabel = String(index + 1).padStart(2, '0');
 
@@ -160,13 +174,20 @@ const ThumbnailItem: React.FC<{
 
       {/* Thumbnail Canvas */}
       <button
+        ref={jumpRef}
         type="button"
         aria-label={`Jump to page ${index + 1}`}
         aria-current={active ? 'page' : undefined}
         onClick={onClick}
         className="cursor-pointer overflow-hidden rounded-[2px] border border-[var(--rule)] bg-white shadow-[0_1px_3px_oklch(13%_0_0_/_0.08)]"
       >
-        <canvas ref={canvasRef} className="block" />
+        <canvas
+          ref={canvasRef}
+          width={0}
+          height={0}
+          style={THUMB_PLACEHOLDER}
+          className="block"
+        />
       </button>
 
       <div className="mt-1.5 flex items-center gap-1.5">
