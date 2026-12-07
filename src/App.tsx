@@ -31,11 +31,15 @@ export const App: React.FC = () => {
   const [exportInitialMode, setExportInitialMode] = useState<ExportInitialMode | undefined>(undefined);
 
   const { theme, toggleTheme } = useTheme();
-  const { scale, zoomIn, zoomOut } = useViewerZoom();
   const search = useDocumentSearch(docState.pages, snapshot.pdfDocs);
 
   const mergeInputRef = useRef<HTMLInputElement>(null);
   const scrollContainerRef = useRef<HTMLElement>(null);
+  const { scale, mode: zoomMode, zoomIn, zoomOut, fitWidth } = useViewerZoom({
+    containerRef: scrollContainerRef,
+    activePageKey: snapshot.activePageKey,
+    hasDocument: docState.pages.length > 0,
+  });
   const pendingExportRef = useRef<ExportInitialMode | null>(null);
   const pendingSignRef = useRef(false);
 
@@ -73,6 +77,9 @@ export const App: React.FC = () => {
     openSearchBar: search.openBar,
     openSignatureModal,
     openFilePicker,
+    zoomIn,
+    zoomOut,
+    fitWidth,
   });
 
   const handleQuickIntent = useCallback((intent: QuickIntent) => {
@@ -138,6 +145,8 @@ export const App: React.FC = () => {
             scale={scale}
             onZoomIn={zoomIn}
             onZoomOut={zoomOut}
+            fitMode={zoomMode === 'fit'}
+            onFitWidth={fitWidth}
             exportStatus={snapshot.exportStatus}
             onOpenExport={() => openExportModal(undefined)}
             onCloseDocument={session.closeDocument}

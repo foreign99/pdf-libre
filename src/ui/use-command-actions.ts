@@ -14,6 +14,9 @@ export interface CommandActionsOptions {
   openSearchBar: () => void;
   openSignatureModal: () => void;
   openFilePicker: () => void;
+  zoomIn: () => void;
+  zoomOut: () => void;
+  fitWidth: () => void;
 }
 
 export function useCommandActions({
@@ -25,6 +28,9 @@ export function useCommandActions({
   openSearchBar,
   openSignatureModal,
   openFilePicker,
+  zoomIn,
+  zoomOut,
+  fitWidth,
 }: CommandActionsOptions): CommandAction[] {
   return useMemo<CommandAction[]>(() => {
     const base: CommandAction[] = [
@@ -64,11 +70,14 @@ export function useCommandActions({
       { id: 'export-png', title: 'Export pages as PNG images', hint: docState.pages.length > 1 ? 'ZIP' : 'PNG', keywords: 'convert image picture jpg', run: () => openExportModal({ format: 'png' }) },
       { id: 'sign-pad', title: 'Create or change signature', hint: 'Sign tool', keywords: 'draw type initials', run: openSignatureModal },
       { id: 'add-files', title: 'Add PDF or images to merge', hint: 'Append pages', keywords: 'combine jpg png', run: openFilePicker },
+      { id: 'zoom-in', title: 'Zoom in', hint: 'Zoom', keywords: 'magnify larger bigger zoom', run: zoomIn },
+      { id: 'zoom-out', title: 'Zoom out', hint: 'Zoom', keywords: 'shrink smaller zoom', run: zoomOut },
+      { id: 'zoom-fit', title: 'Fit width', hint: 'Zoom', keywords: 'zoom fit page screen width', run: fitWidth },
       { id: 'tool-text', title: 'Switch to Text tool', hint: 'Place text', run: () => session.setActiveTool('text') },
       { id: 'tool-fill', title: 'Switch to Fill tool', hint: 'AcroForm', run: () => session.setActiveTool('select') },
       ...base,
       { id: 'wipe-sigs', title: 'Wipe saved signatures from device', hint: 'IndexedDB', keywords: 'clear delete privacy', run: () => void session.wipeSavedSignatures() },
       { id: 'close-doc', title: 'Close document and clear browser memory', hint: 'Reset RAM', keywords: 'exit clear', run: session.closeDocument },
     ];
-  }, [docState, openExportModal, openFilePicker, openSearchBar, openSignatureModal, session, theme, toggleTheme]);
+  }, [docState, fitWidth, openExportModal, openFilePicker, openSearchBar, openSignatureModal, session, theme, toggleTheme, zoomIn, zoomOut]);
 }
