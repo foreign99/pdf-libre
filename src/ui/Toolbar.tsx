@@ -16,6 +16,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type { ToolMode } from '../state/doc-state';
+import { useDialogScope } from './dialog-scope';
 import {
   MorphExportIcon,
   SPRING_FAST,
@@ -67,22 +68,29 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const [showPrivacy, setShowPrivacy] = useState(false);
   const privacyRef = useRef<HTMLDivElement>(null);
 
+  useDialogScope({
+    open: showPrivacy,
+    containerRef: privacyRef,
+    onClose: () => setShowPrivacy(false),
+    trapFocus: false,
+    closeOnOutsideClick: true,
+  });
+
+  // Close privacy popover if viewport shrinks below xl (1280px) where its container is hidden.
   useEffect(() => {
-    if (!showPrivacy) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowPrivacy(false);
+    if (!showPrivacy || typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+    const mql = window.matchMedia('(min-width: 1280px)');
+    if (!mql.matches) {
+      setShowPrivacy(false);
+      return;
+    }
+    const onChange = (e: MediaQueryListEvent) => {
+      if (!e.matches) setShowPrivacy(false);
     };
-    const onPointerDown = (e: MouseEvent) => {
-      if (privacyRef.current && !privacyRef.current.contains(e.target as Node)) {
-        setShowPrivacy(false);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('mousedown', onPointerDown);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('mousedown', onPointerDown);
-    };
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
   }, [showPrivacy]);
 
   const tools: Array<{ id: ToolMode; label: string; icon: React.ReactNode }> = [
@@ -272,11 +280,12 @@ export const Toolbar: React.FC<ToolbarProps> = ({
               <motion.div
                 role="dialog"
                 aria-label="Local privacy status"
+                tabIndex={-1}
                 initial={{ opacity: 0, y: -4, scale: 0.98 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -4, scale: 0.98 }}
                 transition={SPRING_FAST}
-                className="absolute right-0 top-9 z-40 w-72 rounded-xl border border-[var(--rule-strong)] bg-[var(--paper-raised)] p-4 text-xs shadow-[0_16px_40px_rgba(17,24,39,0.18)]"
+                className="absolute right-0 top-9 z-40 w-72 rounded-xl border border-[var(--rule-strong)] bg-[var(--paper-raised)] p-4 text-xs shadow-[0_16px_40px_rgba(17,24,39,0.18)] outline-none"
               >
                 <div className="flex items-center gap-2 font-semibold text-[var(--ink)]">
                   <span className="size-1.5 rounded-full bg-[var(--forest)]" />

@@ -5,13 +5,7 @@ import { HalftoneField } from './HalftoneField';
 import { HeroDeck, type WorkflowIndex } from './HeroDeck';
 import { SPRING_FAST, SPRING_MAGNET, SPRING_SNAP } from './motion';
 
-export type QuickIntent =
-  | 'fill'
-  | 'sign'
-  | 'merge'
-  | 'images-to-pdf'
-  | 'compress'
-  | 'pdf-to-images';
+export type QuickIntent = 'fill' | 'sign' | 'images-to-pdf' | 'compress';
 
 interface DropzoneProps {
   onFilesSelected: (files: FileList | File[]) => void;

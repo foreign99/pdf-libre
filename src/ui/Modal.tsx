@@ -1,6 +1,7 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useRef } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
+import { useDialogScope } from './dialog-scope';
 import { SPRING_FAST, SPRING_SNAP } from './motion';
 
 interface ModalProps {
@@ -9,6 +10,7 @@ interface ModalProps {
   subtitle?: string;
   titleId: string;
   maxWidthClass?: string;
+  initialFocusRef?: React.RefObject<HTMLElement | null>;
   onClose: () => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
@@ -26,56 +28,19 @@ export const Modal: React.FC<ModalProps> = ({
   subtitle,
   titleId,
   maxWidthClass = 'max-w-md',
+  initialFocusRef,
   onClose,
   children,
   footer,
 }) => {
   const panelRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const previouslyFocused = document.activeElement as HTMLElement | null;
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-        return;
-      }
-      if (e.key === 'Tab') {
-        const panel = panelRef.current;
-        if (!panel) return;
-        const focusables = Array.from(
-          panel.querySelectorAll<HTMLElement>(
-            'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
-          ),
-        );
-        if (focusables.length === 0) return;
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-
-    // Move focus inside dialog if nothing inside is auto-focused
-    requestAnimationFrame(() => {
-      if (panelRef.current && !panelRef.current.contains(document.activeElement)) {
-        panelRef.current.focus();
-      }
-    });
-
-    return () => {
-      window.removeEventListener('keydown', onKeyDown, true);
-      previouslyFocused?.focus();
-    };
-  }, [open, onClose]);
+  useDialogScope({
+    open,
+    containerRef: panelRef,
+    initialFocusRef,
+    onClose,
+  });
 
   return (
     <AnimatePresence>

@@ -3,112 +3,191 @@ import type { InspectResult } from './inspect';
 import type { RasterPageInput } from './image-to-pdf';
 import type { WorkerRequest, WorkerResponse } from './compile.worker';
 
+export interface PdfEngine {
+  inspectPdf(name: string, bytes: Uint8Array, password?: string): Promise<InspectResult>;
+  compileDocument(state: DocState, opts: ExportOptions): Promise<Uint8Array>;
+  buildPdfFromImages(pages: RasterPageInput[], stripMetadata?: boolean): Promise<Uint8Array>;
+  createSamplePdf(): Promise<Uint8Array>;
+}
+
+export interface WorkerLike {
+  onmessage: ((event: MessageEvent<WorkerResponse>) => void) | null;
+  onerror: ((event: ErrorEvent) => void) | null;
+  onmessageerror: ((event: MessageEvent) => void) | null;
+  postMessage(message: WorkerRequest, transfer: Transferable[]): void;
+  postMessage(message: WorkerRequest): void;
+  terminate(): void;
+}
+
+type WorkerRequestPayload = WorkerRequest extends infer R
+  ? R extends WorkerRequest
+    ? Omit<R, 'id'>
+    : never
+  : never;
+
+type BytesResponseType =
+  | 'COMPILE_RESULT'
+  | 'BUILD_IMAGE_PDF_RESULT'
+  | 'CREATE_SAMPLE_RESULT';
+
 interface PendingCall {
   resolve: (res: WorkerResponse) => void;
   reject: (err: Error) => void;
 }
 
-let worker: Worker | null = null;
-let nextId = 1;
-const pending = new Map<number, PendingCall>();
-
-function resetWorkerWithError(message: string): void {
-  const err = new Error(message);
-  for (const call of pending.values()) {
-    call.reject(err);
-  }
-  pending.clear();
-  worker?.terminate();
-  worker = null;
+function createDefaultWorker(): WorkerLike {
+  return new Worker(new URL('./compile.worker.ts', import.meta.url), {
+    type: 'module',
+  });
 }
 
-function getWorker(): Worker {
-  if (!worker) {
-    worker = new Worker(new URL('./compile.worker.ts', import.meta.url), {
-      type: 'module',
-    });
-    worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
-      const res = event.data;
-      const call = pending.get(res.id);
-      if (call) {
-        pending.delete(res.id);
-        call.resolve(res);
+function cloneBytes(bytes: Uint8Array): Uint8Array {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy;
+}
+
+function unwrapBytesResponse(
+  res: WorkerResponse,
+  expectedType: BytesResponseType,
+): Uint8Array | undefined {
+  if (res.type !== expectedType) return undefined;
+  if (!res.ok) throw new Error(res.error);
+  return res.bytes;
+}
+
+export function createWorkerPdfEngine(
+  createWorker: () => WorkerLike = createDefaultWorker,
+): PdfEngine {
+  let worker: WorkerLike | null = null;
+  let nextId = 1;
+  const pending = new Map<number, PendingCall>();
+
+  function resetWorkerWithError(message: string): void {
+    const err = new Error(message);
+    for (const call of pending.values()) {
+      call.reject(err);
+    }
+    pending.clear();
+    worker?.terminate();
+    worker = null;
+  }
+
+  function getWorker(): WorkerLike {
+    if (!worker) {
+      worker = createWorker();
+      worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+        const res = event.data;
+        if (!res || typeof res.id !== 'number') return;
+        const call = pending.get(res.id);
+        if (call) {
+          pending.delete(res.id);
+          call.resolve(res);
+        }
+      };
+      worker.onerror = (ev) => {
+        resetWorkerWithError(ev?.message || 'PDF worker crashed unexpectedly.');
+      };
+      worker.onmessageerror = () => {
+        resetWorkerWithError('PDF worker message could not be deserialized.');
+      };
+    }
+    return worker;
+  }
+
+  function request<T>(
+    payload: WorkerRequestPayload,
+    extract: (res: WorkerResponse) => T | undefined,
+    transfer?: Transferable[],
+  ): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const id = nextId++;
+      pending.set(id, {
+        resolve: (res) => {
+          try {
+            const value = extract(res);
+            if (value === undefined) {
+              reject(new Error(`Unexpected worker response type: ${res.type}`));
+              return;
+            }
+            resolve(value);
+          } catch (err) {
+            reject(err instanceof Error ? err : new Error(String(err)));
+          }
+        },
+        reject,
+      });
+
+      try {
+        const req = { id, ...payload } as WorkerRequest;
+        const activeWorker = getWorker();
+        if (transfer && transfer.length > 0) {
+          activeWorker.postMessage(req, transfer);
+        } else {
+          activeWorker.postMessage(req);
+        }
+      } catch (err) {
+        pending.delete(id);
+        reject(err instanceof Error ? err : new Error('Failed to post message to PDF worker.'));
       }
-    };
-    worker.onerror = (ev) => {
-      resetWorkerWithError(ev.message || 'PDF worker crashed unexpectedly.');
-    };
+    });
   }
-  return worker;
+
+  return {
+    inspectPdf(name: string, bytes: Uint8Array, password = ''): Promise<InspectResult> {
+      const copy = cloneBytes(bytes);
+      return request(
+        { type: 'INSPECT', name, bytes: copy, password },
+        (res) => (res.type === 'INSPECT_RESULT' ? res.result : undefined),
+        [copy.buffer],
+      );
+    },
+
+    compileDocument(state: DocState, opts: ExportOptions): Promise<Uint8Array> {
+      return request({ type: 'COMPILE', state, opts }, (res) =>
+        unwrapBytesResponse(res, 'COMPILE_RESULT'),
+      );
+    },
+
+    buildPdfFromImages(pages: RasterPageInput[], stripMetadata = true): Promise<Uint8Array> {
+      const clonedPages = pages.map((page) => ({ ...page, bytes: cloneBytes(page.bytes) }));
+      const transfer = clonedPages.map((page) => page.bytes.buffer);
+      return request(
+        { type: 'BUILD_IMAGE_PDF', pages: clonedPages, stripMetadata },
+        (res) => unwrapBytesResponse(res, 'BUILD_IMAGE_PDF_RESULT'),
+        transfer,
+      );
+    },
+
+    createSamplePdf(): Promise<Uint8Array> {
+      return request({ type: 'CREATE_SAMPLE' }, (res) =>
+        unwrapBytesResponse(res, 'CREATE_SAMPLE_RESULT'),
+      );
+    },
+  };
 }
+
+export const workerPdfEngine: PdfEngine = createWorkerPdfEngine();
 
 export function inspectPdfInWorker(
   name: string,
   bytes: Uint8Array,
   password = '',
 ): Promise<InspectResult> {
-  return new Promise((resolve, reject) => {
-    const id = nextId++;
-    pending.set(id, {
-      resolve: (res) => {
-        if (res.type === 'INSPECT_RESULT') resolve(res.result);
-      },
-      reject,
-    });
-    const copy = new Uint8Array(bytes.byteLength);
-    copy.set(bytes);
-    const req: WorkerRequest = { id, type: 'INSPECT', name, bytes: copy, password };
-    getWorker().postMessage(req, [copy.buffer]);
-  });
+  return workerPdfEngine.inspectPdf(name, bytes, password);
 }
 
-export function compileInWorker(
-  state: DocState,
-  opts: ExportOptions,
-): Promise<Uint8Array> {
-  return new Promise((resolve, reject) => {
-    const id = nextId++;
-    pending.set(id, {
-      resolve: (res) => {
-        if (res.type === 'COMPILE_RESULT') {
-          if (res.ok) resolve(res.bytes);
-          else reject(new Error(res.error));
-        }
-      },
-      reject,
-    });
-    const req: WorkerRequest = { id, type: 'COMPILE', state, opts };
-    getWorker().postMessage(req);
-  });
+export function compileInWorker(state: DocState, opts: ExportOptions): Promise<Uint8Array> {
+  return workerPdfEngine.compileDocument(state, opts);
 }
 
 export function buildPdfFromImagesInWorker(
   pages: RasterPageInput[],
   stripMetadata = true,
 ): Promise<Uint8Array> {
-  return new Promise((resolve, reject) => {
-    const id = nextId++;
-    pending.set(id, {
-      resolve: (res) => {
-        if (res.type === 'BUILD_IMAGE_PDF_RESULT') {
-          if (res.ok) resolve(res.bytes);
-          else reject(new Error(res.error));
-        }
-      },
-      reject,
-    });
-    const clonedPages = pages.map((p) => {
-      const copy = new Uint8Array(p.bytes.byteLength);
-      copy.set(p.bytes);
-      return { ...p, bytes: copy };
-    });
-    const transfer = clonedPages.map((p) => p.bytes.buffer);
-    const req: WorkerRequest = {
-      id,
-      type: 'BUILD_IMAGE_PDF',
-      pages: clonedPages,
-      stripMetadata,
-    };
-    getWorker().postMessage(req, transfer);
-  });
+  return workerPdfEngine.buildPdfFromImages(pages, stripMetadata);
+}
+
+export function createSamplePdfInWorker(): Promise<Uint8Array> {
+  return workerPdfEngine.createSamplePdf();
 }

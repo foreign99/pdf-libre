@@ -1,4 +1,12 @@
-import type { PdfRect, Pt, QuarterTurn } from './state/doc-state';
+import type {
+  MarkGlyph,
+  Overlay,
+  PdfRect,
+  Pt,
+  QuarterTurn,
+  SignatureAsset,
+  ToolMode,
+} from './state/doc-state';
 
 /**
  * Minimal subset of pdfjs-dist PageViewport used by geometry conversions.
@@ -27,10 +35,117 @@ export interface ViewportRect {
   height: number;
 }
 
+export type PlacementTool = Exclude<ToolMode, 'select'>;
+
+export interface CreateOverlayParams {
+  id: string;
+  tool: PlacementTool;
+  point: ViewportPoint;
+  viewport: ViewportLike;
+  sourceRotation: QuarterTurn;
+  extraRotation: QuarterTurn;
+  inkColor: string;
+  textSize: number;
+  signatureAsset?: SignatureAsset;
+}
+
+export type MarkGlyphDescriptor =
+  | {
+      kind: 'polylines';
+      /** Normalized [0..1] vertices in upright PDF space (origin bottom-left, +y up). */
+      polylines: ReadonlyArray<ReadonlyArray<readonly [number, number]>>;
+      strokeWidthRatio: number;
+      minStrokePt: number;
+    }
+  | {
+      kind: 'circle';
+      /** Normalized [0..1] center and radius in upright PDF space. */
+      cx: number;
+      cy: number;
+      r: number;
+    };
+
+export const MARK_GLYPHS: Record<MarkGlyph, MarkGlyphDescriptor> = {
+  check: {
+    kind: 'polylines',
+    polylines: [
+      [
+        [0.1, 0.45],
+        [0.38, 0.15],
+        [0.92, 0.85],
+      ],
+    ],
+    strokeWidthRatio: 0.14,
+    minStrokePt: 1.5,
+  },
+  cross: {
+    kind: 'polylines',
+    polylines: [
+      [
+        [0.15, 0.15],
+        [0.85, 0.85],
+      ],
+      [
+        [0.15, 0.85],
+        [0.85, 0.15],
+      ],
+    ],
+    strokeWidthRatio: 0.14,
+    minStrokePt: 1.5,
+  },
+  dot: {
+    kind: 'circle',
+    cx: 0.5,
+    cy: 0.5,
+    r: 0.28,
+  },
+};
+
+export const TEXT_LINE_HEIGHT_RATIO = 1.25;
+
+export const TEXT_SIGNATURE_METRICS = {
+  minFontSizePt: 10,
+  heightRatio: 0.72,
+  baselineXRatio: 0.04,
+  baselineYRatio: 0.22,
+} as const;
+
+const DEFAULT_SIGNATURE_WIDTH_PT = 180;
+const MIN_SIGNATURE_CREATE_HEIGHT_PT = 36;
+const MIN_SIGNATURE_WIDTH_PT = 48;
+const DEFAULT_TEXT_SIGNATURE_ASPECT = 3.2;
+const MIN_SIGNATURE_ASPECT = 1.2;
+const MAX_SIGNATURE_ASPECT = 5;
+
+export function computeTextSignatureFontSize(heightPt: Pt): Pt {
+  return Math.max(
+    TEXT_SIGNATURE_METRICS.minFontSizePt,
+    heightPt * TEXT_SIGNATURE_METRICS.heightRatio,
+  );
+}
+
 export function normalizeQuarterTurn(deg: number): QuarterTurn {
   const n = ((Math.round(deg / 90) * 90) % 360 + 360) % 360;
   if (n === 90 || n === 180 || n === 270) return n;
   return 0;
+}
+
+/**
+ * Pure counter-clockwise 2D vector rotation matching PDF user-space coordinates (+x right, +y up).
+ */
+export function rotatePoint(x: number, y: number, deg: number): { x: number; y: number } {
+  const norm = ((deg % 360) + 360) % 360;
+  if (norm === 0) return { x: x === 0 ? 0 : x, y: y === 0 ? 0 : y };
+  if (norm === 90) return { x: y === 0 ? 0 : -y, y: x === 0 ? 0 : x };
+  if (norm === 180) return { x: x === 0 ? 0 : -x, y: y === 0 ? 0 : -y };
+  if (norm === 270) return { x: y === 0 ? 0 : y, y: x === 0 ? 0 : -x };
+  const rad = (deg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return {
+    x: x * cos - y * sin,
+    y: x * sin + y * cos,
+  };
 }
 
 /**
@@ -99,7 +214,6 @@ export function viewportRectToPdfAnchored(
   viewport: ViewportLike,
   vRect: ViewportRect,
 ): PdfRect {
-  // Visual bottom-left corner in viewport space becomes the PDF draw anchor (x, y)
   const anchor = viewportPointToPdf(viewport, {
     x: vRect.left,
     y: vRect.top + vRect.height,
@@ -118,16 +232,14 @@ export function anchoredPdfRectToViewport(
   rect: PdfRect,
   rotation: QuarterTurn,
 ): ViewportRect {
-  const rad = (rotation * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
+  const wVec = rotatePoint(rect.w, 0, rotation);
+  const hVec = rotatePoint(0, rect.h, rotation);
 
-  // 4 corners in PDF user space of a rectangle anchored at (x, y) rotated CCW by `rotation`
   const corners: Array<[Pt, Pt]> = [
     [rect.x, rect.y],
-    [rect.x + rect.w * cos, rect.y + rect.w * sin],
-    [rect.x - rect.h * sin, rect.y + rect.h * cos],
-    [rect.x + rect.w * cos - rect.h * sin, rect.y + rect.w * sin + rect.h * cos],
+    [rect.x + wVec.x, rect.y + wVec.y],
+    [rect.x + hVec.x, rect.y + hVec.y],
+    [rect.x + wVec.x + hVec.x, rect.y + wVec.y + hVec.y],
   ];
 
   let minX = Infinity;
@@ -160,4 +272,148 @@ export function screenRotationDelta(
   overlayRotation: QuarterTurn,
 ): QuarterTurn {
   return normalizeQuarterTurn(currentPageRotation - overlayRotation);
+}
+
+/**
+ * Create a new upright overlay anchored at a viewport click point.
+ * Returns null if `tool === 'signature'` and no signature asset is provided.
+ */
+export function createOverlayAtViewportPoint(params: CreateOverlayParams): Overlay | null {
+  const {
+    id,
+    tool,
+    point,
+    viewport,
+    sourceRotation,
+    extraRotation,
+    inkColor,
+    textSize,
+    signatureAsset,
+  } = params;
+  const rotation = placementRotation(sourceRotation, extraRotation);
+
+  if (tool === 'text') {
+    const at = viewportPointToPdf(viewport, {
+      x: point.x,
+      y: point.y + textSize * viewport.scale * 0.4,
+    });
+    return {
+      id,
+      kind: 'text',
+      at,
+      rotation,
+      text: 'Type here',
+      size: textSize,
+      color: inkColor,
+    };
+  }
+
+  if (tool === 'check' || tool === 'cross' || tool === 'dot') {
+    const size = Math.max(14, textSize + 2);
+    const halfPx = (size * viewport.scale) / 2;
+    const at = viewportPointToPdf(viewport, {
+      x: point.x - halfPx,
+      y: point.y + halfPx,
+    });
+    return {
+      id,
+      kind: 'mark',
+      at,
+      rotation,
+      glyph: tool,
+      size,
+      color: inkColor,
+    };
+  }
+
+  if (!signatureAsset) return null;
+
+  const rawAspect =
+    signatureAsset.kind === 'png' && signatureAsset.height > 0
+      ? signatureAsset.width / signatureAsset.height
+      : DEFAULT_TEXT_SIGNATURE_ASPECT;
+  const clampedAspect = Math.max(MIN_SIGNATURE_ASPECT, Math.min(MAX_SIGNATURE_ASPECT, rawAspect));
+  const wPx = DEFAULT_SIGNATURE_WIDTH_PT * viewport.scale;
+  const hPx = Math.max(MIN_SIGNATURE_CREATE_HEIGHT_PT * viewport.scale, wPx / clampedAspect);
+  const rect = viewportRectToPdfAnchored(viewport, {
+    left: point.x - wPx / 2,
+    top: point.y - hPx / 2,
+    width: wPx,
+    height: hPx,
+  });
+
+  return {
+    id,
+    kind: 'signature',
+    rect,
+    rotation,
+    signatureId: signatureAsset.id,
+  };
+}
+
+/**
+ * Translate any overlay by a screen-space pixel delta (dx, dy) on the active viewport.
+ */
+export function translateOverlayByViewportDelta<T extends Overlay>(
+  overlay: T,
+  dx: number,
+  dy: number,
+  viewport: ViewportLike,
+): T {
+  if (overlay.kind === 'text' || overlay.kind === 'mark') {
+    const origVp = pdfPointToViewport(viewport, overlay.at);
+    const nextPdf = viewportPointToPdf(viewport, {
+      x: origVp.x + dx,
+      y: origVp.y + dy,
+    });
+    return { ...overlay, at: nextPdf };
+  }
+
+  const origVp = pdfPointToViewport(viewport, {
+    x: overlay.rect.x,
+    y: overlay.rect.y,
+  });
+  const nextAnchor = viewportPointToPdf(viewport, {
+    x: origVp.x + dx,
+    y: origVp.y + dy,
+  });
+  return {
+    ...overlay,
+    rect: { ...overlay.rect, x: nextAnchor.x, y: nextAnchor.y },
+  };
+}
+
+/**
+ * Resize a signature overlay by projecting screen-space drag (dx, dy) onto the
+ * overlay's local upright width axis so resizing behaves naturally on rotated pages.
+ */
+export function resizeSignatureOverlayByViewportDelta(
+  overlay: Extract<Overlay, { kind: 'signature' }>,
+  dx: number,
+  dy: number,
+  viewport: ViewportLike,
+  currentPageRotation: QuarterTurn,
+  aspectRatio?: number,
+): Extract<Overlay, { kind: 'signature' }> {
+  const safeAspect =
+    aspectRatio !== undefined && Number.isFinite(aspectRatio) && aspectRatio > 0
+      ? aspectRatio
+      : overlay.rect.w / Math.max(1, overlay.rect.h);
+
+  // Local +w unit axis rotated CW by `delta` in screen coords (+x right, +y down)
+  const delta = screenRotationDelta(currentPageRotation, overlay.rotation);
+  let projectedPx: number;
+  if (delta === 0) projectedPx = dx;
+  else if (delta === 90) projectedPx = dy;
+  else if (delta === 180) projectedPx = -dx;
+  else projectedPx = -dy;
+
+  const scale = viewport.scale || 1;
+  const nextW = Math.max(MIN_SIGNATURE_WIDTH_PT, overlay.rect.w + projectedPx / scale);
+  const nextH = nextW / safeAspect;
+
+  return {
+    ...overlay,
+    rect: { ...overlay.rect, w: nextW, h: nextH },
+  };
 }

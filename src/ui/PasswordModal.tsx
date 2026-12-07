@@ -1,9 +1,10 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { Modal } from './Modal';
 
 interface PasswordModalProps {
   fileName: string | null;
   error: string | null;
+  submitting?: boolean;
   onCancel: () => void;
   onSubmit: (password: string) => void;
 }
@@ -11,11 +12,13 @@ interface PasswordModalProps {
 export const PasswordModal: React.FC<PasswordModalProps> = ({
   fileName,
   error,
+  submitting = false,
   onCancel,
   onSubmit,
 }) => {
   const titleId = useId();
   const inputId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
   const [password, setPassword] = useState('');
 
   useEffect(() => {
@@ -26,6 +29,7 @@ export const PasswordModal: React.FC<PasswordModalProps> = ({
     <Modal
       open={Boolean(fileName)}
       onClose={onCancel}
+      initialFocusRef={inputRef}
       title="Password Required"
       subtitle="Decrypted locally in your browser."
       titleId={titleId}
@@ -34,6 +38,7 @@ export const PasswordModal: React.FC<PasswordModalProps> = ({
       <form
         onSubmit={(e) => {
           e.preventDefault();
+          if (submitting) return;
           const submitted = password;
           setPassword('');
           onSubmit(submitted);
@@ -50,8 +55,8 @@ export const PasswordModal: React.FC<PasswordModalProps> = ({
             </label>
             <input
               id={inputId}
+              ref={inputRef}
               type="password"
-              autoFocus
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Document password"
@@ -71,9 +76,10 @@ export const PasswordModal: React.FC<PasswordModalProps> = ({
           </button>
           <button
             type="submit"
-            className="btn-tactile-ink cursor-pointer rounded-lg px-4 py-2 text-xs font-semibold text-white"
+            disabled={submitting}
+            className="btn-tactile-ink cursor-pointer rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Unlock
+            {submitting ? 'Unlocking…' : 'Unlock'}
           </button>
         </div>
       </form>

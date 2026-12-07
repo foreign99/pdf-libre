@@ -2,6 +2,11 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { PenTool, Trash2, Type, Upload } from 'lucide-react';
 import type { SignatureAsset } from '../state/doc-state';
+import {
+  sanitizeImageFile,
+  trimCanvasToPng,
+  validateImageFileType,
+} from '../media/image-sanitizer';
 import { Modal } from './Modal';
 import { SPRING_SNAP } from './motion';
 
@@ -22,6 +27,9 @@ const SIG_COLORS = [
   { hex: '#0f766e', label: 'Teal ink' },
 ];
 
+const STROKE_WIDTH = 4.5;
+const SIGNATURE_MAX_DIM = 900;
+
 export const SignatureModal: React.FC<SignatureModalProps> = ({
   open,
   savedSignatures,
@@ -38,13 +46,42 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
   const [typedText, setTypedText] = useState('');
   const [remember, setRemember] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [drawError, setDrawError] = useState<string | null>(null);
   const [hasDrawn, setHasDrawn] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const typedInputRef = useRef<HTMLInputElement>(null);
   const drawingRef = useRef(false);
   const lastPtRef = useRef<{ x: number; y: number } | null>(null);
+  const busyRef = useRef(false);
+  const openEpochRef = useRef(0);
+  const prevTabRef = useRef(tab);
 
   useEffect(() => {
+    openEpochRef.current += 1;
+    if (!open) {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    return () => {
+      openEpochRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (open && tab === 'type' && prevTabRef.current !== 'type') {
+      typedInputRef.current?.focus();
+    }
+    prevTabRef.current = tab;
+  }, [open, tab]);
+
+  useEffect(() => {
+    setUploadError(null);
+    setDrawError(null);
     if (!open || tab !== 'draw') return;
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -65,8 +102,18 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
+    const pt = getCanvasPoint(e);
     drawingRef.current = true;
-    lastPtRef.current = getCanvasPoint(e);
+    lastPtRef.current = pt;
+
+    const ctx = canvasRef.current?.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = inkColor;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, STROKE_WIDTH / 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    setDrawError(null);
     setHasDrawn(true);
   };
 
@@ -77,7 +124,7 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
     const pt = getCanvasPoint(e);
 
     ctx.strokeStyle = inkColor;
-    ctx.lineWidth = 4.5;
+    ctx.lineWidth = STROKE_WIDTH;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
@@ -96,60 +143,47 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
     const canvas = canvasRef.current;
     if (!canvas) return;
     canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
+    setDrawError(null);
     setHasDrawn(false);
   };
 
   const commitDrawn = async () => {
     const canvas = canvasRef.current;
-    if (!canvas || !hasDrawn) return;
+    if (!canvas || !hasDrawn || busyRef.current) return;
+    const epoch = openEpochRef.current;
+    busyRef.current = true;
+    setBusy(true);
+    setDrawError(null);
 
-    const ctx = canvas.getContext('2d')!;
-    const { width, height } = canvas;
-    const imgData = ctx.getImageData(0, 0, width, height).data;
-    let minX = width;
-    let minY = height;
-    let maxX = 0;
-    let maxY = 0;
+    try {
+      const trimmed = await trimCanvasToPng(canvas);
+      if (openEpochRef.current !== epoch) return;
+      if (!trimmed) {
+        setHasDrawn(false);
+        setDrawError('Draw a signature on the pad before saving.');
+        return;
+      }
 
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        if (imgData[(y * width + x) * 4 + 3] > 10) {
-          if (x < minX) minX = x;
-          if (y < minY) minY = y;
-          if (x > maxX) maxX = x;
-          if (y > maxY) maxY = y;
-        }
+      const asset: SignatureAsset = {
+        id: `sig_${crypto.randomUUID().slice(0, 8)}`,
+        label: 'Drawn signature',
+        kind: 'png',
+        bytes: trimmed.bytes,
+        width: trimmed.width,
+        height: trimmed.height,
+        createdAt: Date.now(),
+      };
+      onCreateSignature(asset, remember);
+      onClose();
+    } catch {
+      if (openEpochRef.current !== epoch) return;
+      setDrawError('Could not encode drawn signature. Please try again.');
+    } finally {
+      if (openEpochRef.current === epoch) {
+        busyRef.current = false;
+        setBusy(false);
       }
     }
-
-    const pad = 12;
-    const sx = Math.max(0, minX - pad);
-    const sy = Math.max(0, minY - pad);
-    const sw = Math.max(20, Math.min(width - sx, maxX - minX + pad * 2));
-    const sh = Math.max(20, Math.min(height - sy, maxY - minY + pad * 2));
-
-    const trimmed = document.createElement('canvas');
-    trimmed.width = sw;
-    trimmed.height = sh;
-    trimmed.getContext('2d')!.drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh);
-
-    const blob = await new Promise<Blob | null>((resolve) =>
-      trimmed.toBlob(resolve, 'image/png'),
-    );
-    if (!blob) return;
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-
-    const asset: SignatureAsset = {
-      id: `sig_${crypto.randomUUID().slice(0, 8)}`,
-      label: 'Drawn signature',
-      kind: 'png',
-      bytes,
-      width: sw,
-      height: sh,
-      createdAt: Date.now(),
-    };
-    onCreateSignature(asset, remember);
-    onClose();
   };
 
   const commitTyped = () => {
@@ -168,44 +202,47 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
   };
 
   const handleFileUpload = async (file: File) => {
+    if (busyRef.current) return;
     setUploadError(null);
-    if (file.type !== 'image/png' && file.type !== 'image/jpeg') {
-      setUploadError('Only PNG and JPEG images are accepted (SVG is blocked for security).');
+    try {
+      validateImageFileType(file);
+    } catch (err) {
+      setUploadError(
+        err instanceof Error
+          ? err.message
+          : 'Only PNG and JPEG images are accepted (SVG is blocked for security).',
+      );
       return;
     }
 
+    const epoch = openEpochRef.current;
+    busyRef.current = true;
+    setBusy(true);
     try {
-      const bitmap = await createImageBitmap(file);
-      const maxDim = 900;
-      const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
-      const w = Math.max(1, Math.round(bitmap.width * scale));
-      const h = Math.max(1, Math.round(bitmap.height * scale));
-
-      const offscreen = document.createElement('canvas');
-      offscreen.width = w;
-      offscreen.height = h;
-      offscreen.getContext('2d')!.drawImage(bitmap, 0, 0, w, h);
-      bitmap.close();
-
-      const blob = await new Promise<Blob | null>((resolve) =>
-        offscreen.toBlob(resolve, 'image/png'),
-      );
-      if (!blob) throw new Error('Failed to encode image.');
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-
+      const sanitized = await sanitizeImageFile(file, {
+        maxDim: SIGNATURE_MAX_DIM,
+        output: 'png',
+      });
+      if (openEpochRef.current !== epoch) return;
       const asset: SignatureAsset = {
         id: `sig_${crypto.randomUUID().slice(0, 8)}`,
-        label: file.name.replace(/\.[^.]+$/, ''),
+        label: file.name.replace(/\.[^.]+$/, '') || 'Uploaded signature',
         kind: 'png',
-        bytes,
-        width: w,
-        height: h,
+        bytes: sanitized.bytes,
+        width: sanitized.width,
+        height: sanitized.height,
         createdAt: Date.now(),
       };
       onCreateSignature(asset, remember);
       onClose();
     } catch {
+      if (openEpochRef.current !== epoch) return;
       setUploadError('Could not decode image file. Try a standard PNG or JPEG.');
+    } finally {
+      if (openEpochRef.current === epoch) {
+        busyRef.current = false;
+        setBusy(false);
+      }
     }
   };
 
@@ -221,7 +258,7 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
       {tab === 'draw' && (
         <button
           type="button"
-          disabled={!hasDrawn}
+          disabled={!hasDrawn || busy}
           onClick={() => void commitDrawn()}
           className="btn-tactile-ink cursor-pointer rounded-[4px] px-4 py-2 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-35"
         >
@@ -249,6 +286,7 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
       subtitle="Create or select a signature, then click anywhere on a page to stamp it."
       titleId={titleId}
       maxWidthClass="max-w-lg"
+      initialFocusRef={tab === 'type' ? typedInputRef : undefined}
       footer={footer}
     >
       {/* Saved Signatures Shelf */}
@@ -383,6 +421,7 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
                 ref={canvasRef}
                 width={900}
                 height={320}
+                aria-label="Signature drawing pad"
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
@@ -400,11 +439,19 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
                 </div>
               )}
             </div>
-            <div className="mt-2 flex justify-end">
+            <div className="mt-2 flex items-center justify-between gap-2">
+              {drawError ? (
+                <p role="alert" className="text-xs text-[var(--vermilion)]">
+                  {drawError}
+                </p>
+              ) : (
+                <span />
+              )}
               <button
                 type="button"
+                disabled={busy}
                 onClick={clearCanvas}
-                className="cursor-pointer text-xs text-[var(--text-muted)] transition hover:text-[var(--ink)]"
+                className="cursor-pointer text-xs text-[var(--text-muted)] transition hover:text-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-45"
               >
                 Clear pad
               </button>
@@ -418,9 +465,9 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
               Type your signature
             </label>
             <input
+              ref={typedInputRef}
               id="typed-signature-input"
               type="text"
-              autoFocus
               value={typedText}
               onChange={(e) => setTypedText(e.target.value)}
               placeholder="Type your full name…"
@@ -439,7 +486,14 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
 
         {tab === 'upload' && (
           <div className="space-y-3">
-            <label className="flex h-36 cursor-pointer flex-col items-center justify-center rounded-[6px] border border-dashed border-[var(--edge)] bg-[var(--paper)] text-center transition hover:border-[var(--ink)]">
+            <label
+              aria-disabled={busy || undefined}
+              className={`flex h-36 flex-col items-center justify-center rounded-[6px] border border-dashed border-[var(--edge)] bg-[var(--paper)] text-center transition ${
+                busy
+                  ? 'pointer-events-none cursor-not-allowed opacity-55'
+                  : 'cursor-pointer hover:border-[var(--ink)]'
+              }`}
+            >
               <Upload className="mb-2 h-5 w-5 text-[var(--text-muted)]" />
               <span className="text-xs font-medium text-[var(--ink)]">
                 Choose a PNG or JPEG image
@@ -450,15 +504,19 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
               <input
                 type="file"
                 accept="image/png,image/jpeg"
+                disabled={busy}
                 className="hidden"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
+                  e.currentTarget.value = '';
                   if (f) void handleFileUpload(f);
                 }}
               />
             </label>
             {uploadError && (
-              <p className="text-xs text-[var(--vermilion)]">{uploadError}</p>
+              <p role="alert" className="text-xs text-[var(--vermilion)]">
+                {uploadError}
+              </p>
             )}
           </div>
         )}

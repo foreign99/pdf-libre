@@ -1,5 +1,4 @@
 import { PDFDocument } from '@cantoo/pdf-lib';
-import { zipSync } from 'fflate';
 import { stripDocMetadata } from './compile';
 
 export interface RasterPageInput {
@@ -61,14 +60,4 @@ export async function buildPdfFromImages(
   }
 
   return doc.save({ useObjectStreams: true });
-}
-
-export function buildImageZip(
-  entries: Array<{ filename: string; bytes: Uint8Array }>,
-): Uint8Array {
-  const archive: Record<string, Uint8Array> = Object.create(null);
-  for (const entry of entries) {
-    archive[entry.filename] = entry.bytes;
-  }
-  return zipSync(archive, { level: 0 });
 }

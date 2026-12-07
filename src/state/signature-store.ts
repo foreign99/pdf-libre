@@ -6,31 +6,47 @@ const DB_VERSION = 1;
 const FORBIDDEN_IDS = new Set(['__proto__', 'constructor', 'prototype']);
 const MAX_PNG_BYTES = 5 * 1024 * 1024;
 
-function isValidSignatureAsset(raw: unknown): raw is SignatureAsset {
-  if (!raw || typeof raw !== 'object') return false;
+export function isValidSignatureAsset(raw: unknown): raw is SignatureAsset {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
   const obj = raw as Record<string, unknown>;
+  for (const forbidden of FORBIDDEN_IDS) {
+    if (Object.hasOwn(obj, forbidden)) return false;
+  }
   if (
+    !Object.hasOwn(obj, 'id') ||
     typeof obj.id !== 'string' ||
     obj.id.length === 0 ||
     FORBIDDEN_IDS.has(obj.id) ||
+    !Object.hasOwn(obj, 'label') ||
     typeof obj.label !== 'string' ||
+    !Object.hasOwn(obj, 'createdAt') ||
     typeof obj.createdAt !== 'number' ||
     !Number.isFinite(obj.createdAt)
   ) {
     return false;
   }
   if (obj.kind === 'text') {
-    return typeof obj.text === 'string' && typeof obj.color === 'string';
+    return (
+      Object.hasOwn(obj, 'text') &&
+      typeof obj.text === 'string' &&
+      Object.hasOwn(obj, 'color') &&
+      typeof obj.color === 'string'
+    );
   }
   if (obj.kind === 'png') {
     return (
+      Object.hasOwn(obj, 'bytes') &&
       obj.bytes instanceof Uint8Array &&
       obj.bytes.byteLength > 0 &&
       obj.bytes.byteLength <= MAX_PNG_BYTES &&
+      Object.hasOwn(obj, 'width') &&
       typeof obj.width === 'number' &&
-      typeof obj.height === 'number' &&
       Number.isFinite(obj.width) &&
-      Number.isFinite(obj.height)
+      obj.width > 0 &&
+      Object.hasOwn(obj, 'height') &&
+      typeof obj.height === 'number' &&
+      Number.isFinite(obj.height) &&
+      obj.height > 0
     );
   }
   return false;

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { PDFDocument, PDFName } from '@cantoo/pdf-lib';
 import { unzipSync } from 'fflate';
-import { buildImageZip, buildPdfFromImages } from '../src/compile/image-to-pdf';
+import { buildPdfFromImages } from '../src/compile/image-to-pdf';
+import { buildImageZip } from '../src/export/zip';
 
 // Valid 1x1 red PNG (IHDR + IDAT + IEND)
 const MINIMAL_PNG = Uint8Array.from(

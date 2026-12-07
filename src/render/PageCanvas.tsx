@@ -22,6 +22,7 @@ interface PageCanvasProps {
   fields: FieldInfo[];
   fieldValues: Record<string, FieldValue>;
   signatures: Record<string, SignatureAsset>;
+  pngUrls?: Record<string, string>;
   scale: number;
   activeTool: ToolMode;
   activeSignatureId: string | null;
@@ -44,6 +45,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   fields,
   fieldValues,
   signatures,
+  pngUrls,
   scale,
   activeTool,
   activeSignatureId,
@@ -137,6 +139,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
             <OverlayLayer
               overlays={pageRef.overlays}
               signatures={signatures}
+              pngUrls={pngUrls}
               viewport={viewport}
               sourceRotation={sourceRotation}
               extraRotation={pageRef.extraRotation}

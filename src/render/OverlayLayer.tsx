@@ -7,18 +7,22 @@ import type {
   ToolMode,
 } from '../state/doc-state';
 import {
+  MARK_GLYPHS,
+  TEXT_LINE_HEIGHT_RATIO,
   anchoredPdfRectToViewport,
+  computeTextSignatureFontSize,
+  createOverlayAtViewportPoint,
   pdfPointToViewport,
-  placementRotation,
+  resizeSignatureOverlayByViewportDelta,
   screenRotationDelta,
-  viewportPointToPdf,
-  viewportRectToPdfAnchored,
+  translateOverlayByViewportDelta,
   type ViewportLike,
 } from '../geometry';
 
 interface OverlayLayerProps {
   overlays: Overlay[];
   signatures: Record<string, SignatureAsset>;
+  pngUrls?: Record<string, string>;
   viewport: ViewportLike;
   sourceRotation: QuarterTurn;
   extraRotation: QuarterTurn;
@@ -35,35 +39,96 @@ interface OverlayLayerProps {
   onNeedSignature: () => void;
 }
 
-function usePngUrls(signatures: Record<string, SignatureAsset>): Record<string, string> {
-  const [urls, setUrls] = useState<Record<string, string>>({});
+/**
+ * Uses caller-supplied document-level `pngUrls` when provided; otherwise lazily creates
+ * Blob URLs ONLY for PNG signatures actually referenced by overlays on this page.
+ */
+function useResolvedPngUrls(
+  externalPngUrls: Record<string, string> | undefined,
+  overlays: Overlay[],
+  signatures: Record<string, SignatureAsset>,
+): Record<string, string> {
+  const cacheRef = useRef<Map<string, { bytes: Uint8Array; url: string }>>(new Map());
+  const [localUrls, setLocalUrls] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    const next: Record<string, string> = {};
-    const created: string[] = [];
-    for (const asset of Object.values(signatures)) {
-      if (asset.kind === 'png') {
-        const copy = new Uint8Array(asset.bytes.byteLength);
-        copy.set(asset.bytes);
-        const url = URL.createObjectURL(new Blob([copy], { type: 'image/png' }));
-        next[asset.id] = url;
-        created.push(url);
+    const cache = cacheRef.current;
+
+    if (externalPngUrls !== undefined) {
+      if (cache.size > 0) {
+        for (const entry of cache.values()) {
+          URL.revokeObjectURL(entry.url);
+        }
+        cache.clear();
+        setLocalUrls({});
+      }
+      return;
+    }
+
+    const neededIds = new Set<string>();
+    for (const overlay of overlays) {
+      if (overlay.kind !== 'signature') continue;
+      const asset = Object.hasOwn(signatures, overlay.signatureId)
+        ? signatures[overlay.signatureId]
+        : undefined;
+      if (asset?.kind === 'png') {
+        neededIds.add(asset.id);
       }
     }
-    setUrls(next);
-    return () => {
-      for (const url of created) {
-        URL.revokeObjectURL(url);
-      }
-    };
-  }, [signatures]);
 
-  return urls;
+    let changed = false;
+    for (const [id, entry] of cache.entries()) {
+      const asset = Object.hasOwn(signatures, id) ? signatures[id] : undefined;
+      if (!neededIds.has(id) || asset?.kind !== 'png' || asset.bytes !== entry.bytes) {
+        URL.revokeObjectURL(entry.url);
+        cache.delete(id);
+        changed = true;
+      }
+    }
+
+    for (const id of neededIds) {
+      if (cache.has(id)) continue;
+      const asset = signatures[id];
+      if (asset?.kind !== 'png') continue;
+      const copy = new Uint8Array(asset.bytes.byteLength);
+      copy.set(asset.bytes);
+      const url = URL.createObjectURL(new Blob([copy], { type: 'image/png' }));
+      cache.set(id, { bytes: asset.bytes, url });
+      changed = true;
+    }
+
+    if (changed) {
+      const next: Record<string, string> = {};
+      for (const [id, entry] of cache.entries()) {
+        next[id] = entry.url;
+      }
+      setLocalUrls(next);
+    }
+  }, [externalPngUrls, overlays, signatures]);
+
+  useEffect(() => {
+    const cache = cacheRef.current;
+    return () => {
+      for (const entry of cache.values()) {
+        URL.revokeObjectURL(entry.url);
+      }
+      cache.clear();
+    };
+  }, []);
+
+  return externalPngUrls ?? localUrls;
+}
+
+function resizeHandlePositionClass(rotDelta: QuarterTurn): string {
+  if (rotDelta === 180) return '-bottom-1.5 -left-1.5 cursor-nesw-resize';
+  if (rotDelta === 270) return '-top-1.5 -left-1.5 cursor-nwse-resize';
+  return '-bottom-1.5 -right-1.5 cursor-nwse-resize';
 }
 
 export const OverlayLayer: React.FC<OverlayLayerProps> = ({
   overlays,
   signatures,
+  pngUrls: externalPngUrls,
   viewport,
   sourceRotation,
   extraRotation,
@@ -80,8 +145,17 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
   onNeedSignature,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const pngUrls = usePngUrls(signatures);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+  const pngUrls = useResolvedPngUrls(externalPngUrls, overlays, signatures);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const [draftOverlay, setDraftOverlay] = useState<Overlay | null>(null);
+
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
 
   const handleBackgroundClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (e.target !== containerRef.current) return;
@@ -92,71 +166,35 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
       return;
     }
 
+    const activeSignature =
+      activeSignatureId && Object.hasOwn(signatures, activeSignatureId)
+        ? signatures[activeSignatureId]
+        : undefined;
+
+    if (activeTool === 'signature' && !activeSignature) {
+      onNeedSignature();
+      return;
+    }
+
     const bounds = containerRef.current.getBoundingClientRect();
-    const vx = e.clientX - bounds.left;
-    const vy = e.clientY - bounds.top;
-    const rot = placementRotation(sourceRotation, extraRotation);
+    const id = `ov_${crypto.randomUUID().slice(0, 8)}`;
+    const created = createOverlayAtViewportPoint({
+      id,
+      tool: activeTool,
+      point: { x: e.clientX - bounds.left, y: e.clientY - bounds.top },
+      viewport,
+      sourceRotation,
+      extraRotation,
+      inkColor,
+      textSize,
+      signatureAsset: activeSignature,
+    });
 
-    if (activeTool === 'text') {
-      const pdfPt = viewportPointToPdf(viewport, { x: vx, y: vy + textSize * viewport.scale * 0.4 });
-      const id = `ov_${crypto.randomUUID().slice(0, 8)}`;
-      onAddOverlay({
-        id,
-        kind: 'text',
-        at: pdfPt,
-        rotation: rot,
-        text: 'Type here',
-        size: textSize,
-        color: inkColor,
-      });
-      onSelectOverlay(id);
-      setEditingTextId(id);
-      return;
-    }
-
-    if (activeTool === 'check' || activeTool === 'cross' || activeTool === 'dot') {
-      const sizePt = Math.max(14, textSize + 2);
-      const halfPx = (sizePt * viewport.scale) / 2;
-      const pdfPt = viewportPointToPdf(viewport, { x: vx - halfPx, y: vy + halfPx });
-      const id = `ov_${crypto.randomUUID().slice(0, 8)}`;
-      onAddOverlay({
-        id,
-        kind: 'mark',
-        at: pdfPt,
-        rotation: rot,
-        glyph: activeTool,
-        size: sizePt,
-        color: inkColor,
-      });
-      onSelectOverlay(id);
-      return;
-    }
-
-    if (activeTool === 'signature') {
-      if (!activeSignatureId || !signatures[activeSignatureId]) {
-        onNeedSignature();
-        return;
-      }
-      const asset = signatures[activeSignatureId];
-      const aspect =
-        asset.kind === 'png' && asset.height > 0 ? asset.width / asset.height : 3.2;
-      const wPx = 180 * viewport.scale;
-      const hPx = Math.max(36 * viewport.scale, wPx / Math.max(1.2, Math.min(5, aspect)));
-      const pdfRect = viewportRectToPdfAnchored(viewport, {
-        left: vx - wPx / 2,
-        top: vy - hPx / 2,
-        width: wPx,
-        height: hPx,
-      });
-      const id = `ov_${crypto.randomUUID().slice(0, 8)}`;
-      onAddOverlay({
-        id,
-        kind: 'signature',
-        rect: pdfRect,
-        rotation: rot,
-        signatureId: activeSignatureId,
-      });
-      onSelectOverlay(id);
+    if (!created) return;
+    onAddOverlay(created);
+    onSelectOverlay(created.id);
+    if (created.kind === 'text') {
+      setEditingTextId(created.id);
     }
   };
 
@@ -165,60 +203,88 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
     overlay: Overlay,
     mode: 'move' | 'resize' = 'move',
   ) => {
+    if (e.button !== 0) return;
     e.stopPropagation();
+    dragCleanupRef.current?.();
     onSelectOverlay(overlay.id);
+
     const startX = e.clientX;
     const startY = e.clientY;
     const initialOverlay = overlay;
+    const initialAspect =
+      initialOverlay.kind === 'signature'
+        ? initialOverlay.rect.w / Math.max(1, initialOverlay.rect.h)
+        : 1;
+
+    let latestDraft: Overlay | null = null;
+    let finalDx = 0;
+    let finalDy = 0;
 
     const handleMove = (ev: PointerEvent) => {
       const dx = ev.clientX - startX;
       const dy = ev.clientY - startY;
+      finalDx = dx;
+      finalDy = dy;
 
       if (mode === 'move') {
-        if (initialOverlay.kind === 'text' || initialOverlay.kind === 'mark') {
-          const origVp = pdfPointToViewport(viewport, initialOverlay.at);
-          const nextPdf = viewportPointToPdf(viewport, {
-            x: origVp.x + dx,
-            y: origVp.y + dy,
-          });
-          onUpdateOverlay(overlay.id, (o) =>
-            o.kind === 'text' || o.kind === 'mark' ? { ...o, at: nextPdf } : o,
-          );
-        } else if (initialOverlay.kind === 'signature') {
-          const origVp = pdfPointToViewport(viewport, {
-            x: initialOverlay.rect.x,
-            y: initialOverlay.rect.y,
-          });
-          const nextAnchor = viewportPointToPdf(viewport, {
-            x: origVp.x + dx,
-            y: origVp.y + dy,
-          });
-          onUpdateOverlay(overlay.id, (o) =>
-            o.kind === 'signature'
-              ? { ...o, rect: { ...o.rect, x: nextAnchor.x, y: nextAnchor.y } }
-              : o,
-          );
-        }
-      } else if (mode === 'resize' && initialOverlay.kind === 'signature') {
-        const aspect = initialOverlay.rect.w / Math.max(1, initialOverlay.rect.h);
-        const nextW = Math.max(48, initialOverlay.rect.w + dx / viewport.scale);
-        const nextH = Math.max(18, nextW / aspect);
-        onUpdateOverlay(overlay.id, (o) =>
-          o.kind === 'signature'
-            ? { ...o, rect: { ...o.rect, w: nextW, h: nextH } }
-            : o,
+        latestDraft = translateOverlayByViewportDelta(
+          initialOverlay,
+          dx,
+          dy,
+          viewport,
         );
+        setDraftOverlay(latestDraft);
+      } else if (mode === 'resize' && initialOverlay.kind === 'signature') {
+        latestDraft = resizeSignatureOverlayByViewportDelta(
+          initialOverlay,
+          dx,
+          dy,
+          viewport,
+          currentPageRotation,
+          initialAspect,
+        );
+        setDraftOverlay(latestDraft);
       }
     };
 
-    const handleUp = () => {
+    const cleanup = () => {
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleCancel);
+      if (dragCleanupRef.current === cleanup) {
+        dragCleanupRef.current = null;
+      }
     };
 
+    const handleCancel = () => {
+      cleanup();
+      setDraftOverlay(null);
+    };
+
+    const handleUp = () => {
+      cleanup();
+      const committed = latestDraft;
+      setDraftOverlay(null);
+      if (!committed || (finalDx === 0 && finalDy === 0)) return;
+
+      onUpdateOverlay(initialOverlay.id, (current) => {
+        if (
+          (current.kind === 'text' && committed.kind === 'text') ||
+          (current.kind === 'mark' && committed.kind === 'mark')
+        ) {
+          return { ...current, at: committed.at };
+        }
+        if (current.kind === 'signature' && committed.kind === 'signature') {
+          return { ...current, rect: committed.rect };
+        }
+        return current;
+      });
+    };
+
+    dragCleanupRef.current = cleanup;
     window.addEventListener('pointermove', handleMove);
     window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleCancel);
   };
 
   const cursorClass =
@@ -235,7 +301,9 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
       className={`absolute inset-0 ${cursorClass}`}
       style={{ pointerEvents: activeTool === 'select' ? 'none' : 'auto' }}
     >
-      {overlays.map((overlay) => {
+      {overlays.map((baseOverlay) => {
+        const overlay =
+          draftOverlay && draftOverlay.id === baseOverlay.id ? draftOverlay : baseOverlay;
         const isSelected = overlay.id === selectedOverlayId;
         const rotDelta = screenRotationDelta(currentPageRotation, overlay.rotation);
 
@@ -271,6 +339,7 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
               {isEditing ? (
                 <textarea
                   autoFocus
+                  aria-label="Overlay text"
                   value={overlay.text}
                   onChange={(e) =>
                     onUpdateOverlay(overlay.id, (o) =>
@@ -281,13 +350,21 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                   onKeyDown={(e) => {
                     if (e.key === 'Escape') setEditingTextId(null);
                   }}
-                  style={{ fontSize: fontPx, color: overlay.color, lineHeight: 1.25 }}
+                  style={{
+                    fontSize: fontPx,
+                    color: overlay.color,
+                    lineHeight: TEXT_LINE_HEIGHT_RATIO,
+                  }}
                   className="min-w-[120px] resize bg-transparent outline-none"
                   rows={Math.max(1, overlay.text.split('\n').length)}
                 />
               ) : (
                 <div
-                  style={{ fontSize: fontPx, color: overlay.color, lineHeight: 1.25 }}
+                  style={{
+                    fontSize: fontPx,
+                    color: overlay.color,
+                    lineHeight: TEXT_LINE_HEIGHT_RATIO,
+                  }}
                   className="cursor-move whitespace-pre select-none"
                 >
                   {overlay.text || ' '}
@@ -297,6 +374,8 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                 <button
                   type="button"
                   title="Delete text"
+                  aria-label="Delete text"
+                  onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
                     e.stopPropagation();
                     onRemoveOverlay(overlay.id);
@@ -313,6 +392,7 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
         if (overlay.kind === 'mark') {
           const vp = pdfPointToViewport(viewport, overlay.at);
           const sizePx = overlay.size * viewport.scale;
+          const desc = MARK_GLYPHS[overlay.glyph];
           return (
             <div
               key={overlay.id}
@@ -331,32 +411,31 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                 isSelected ? 'ring-2 ring-zinc-900 bg-white/50' : 'hover:ring-1 hover:ring-zinc-400'
               }`}
             >
-              <svg viewBox="0 0 24 24" className="h-full w-full" fill="none">
-                {overlay.glyph === 'check' && (
-                  <path
-                    d="M3 13 L9.5 19.5 L21.5 4.5"
-                    stroke={overlay.color}
-                    strokeWidth="3.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                )}
-                {overlay.glyph === 'cross' && (
-                  <path
-                    d="M4 4 L20 20 M20 4 L4 20"
-                    stroke={overlay.color}
-                    strokeWidth="3.2"
-                    strokeLinecap="round"
-                  />
-                )}
-                {overlay.glyph === 'dot' && (
-                  <circle cx="12" cy="12" r="6" fill={overlay.color} />
+              <svg viewBox="0 0 1 1" className="h-full w-full" fill="none" aria-hidden="true">
+                {desc.kind === 'polylines' ? (
+                  desc.polylines.map((polyline, idx) => (
+                    <polyline
+                      key={idx}
+                      points={polyline.map(([x, y]) => `${x},${1 - y}`).join(' ')}
+                      stroke={overlay.color}
+                      strokeWidth={Math.max(
+                        desc.minStrokePt / Math.max(1, overlay.size),
+                        desc.strokeWidthRatio,
+                      )}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  ))
+                ) : (
+                  <circle cx={desc.cx} cy={1 - desc.cy} r={desc.r} fill={overlay.color} />
                 )}
               </svg>
               {isSelected && (
                 <button
                   type="button"
                   title="Delete mark"
+                  aria-label="Delete mark"
+                  onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
                     e.stopPropagation();
                     onRemoveOverlay(overlay.id);
@@ -371,9 +450,25 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
         }
 
         if (overlay.kind === 'signature') {
-          const asset = signatures[overlay.signatureId];
+          const asset = Object.hasOwn(signatures, overlay.signatureId)
+            ? signatures[overlay.signatureId]
+            : undefined;
           if (!asset) return null;
           const box = anchoredPdfRectToViewport(viewport, overlay.rect, overlay.rotation);
+          const pngUrl = Object.hasOwn(pngUrls, asset.id) ? pngUrls[asset.id] : undefined;
+          const isQuarterTurnSwapped = rotDelta === 90 || rotDelta === 270;
+          const innerStyle: React.CSSProperties = isQuarterTurnSwapped
+            ? {
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                width: overlay.rect.w * viewport.scale,
+                height: overlay.rect.h * viewport.scale,
+                transform: `translate(-50%, -50%) rotate(${rotDelta}deg)`,
+              }
+            : {
+                transform: rotDelta ? `rotate(${rotDelta}deg)` : undefined,
+              };
           return (
             <div
               key={overlay.id}
@@ -393,14 +488,16 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
               }`}
             >
               <div
-                className="flex h-full w-full items-center justify-center overflow-hidden"
-                style={{
-                  transform: rotDelta ? `rotate(${rotDelta}deg)` : undefined,
-                }}
+                className={
+                  isQuarterTurnSwapped
+                    ? 'flex items-center justify-center overflow-hidden'
+                    : 'flex h-full w-full items-center justify-center overflow-hidden'
+                }
+                style={innerStyle}
               >
-                {asset.kind === 'png' && pngUrls[asset.id] ? (
+                {asset.kind === 'png' && pngUrl ? (
                   <img
-                    src={pngUrls[asset.id]}
+                    src={pngUrl}
                     alt={asset.label}
                     draggable={false}
                     className="h-full w-full object-contain select-none"
@@ -410,7 +507,7 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                     className="font-signature whitespace-nowrap select-none"
                     style={{
                       color: asset.color,
-                      fontSize: Math.max(12, box.height * 0.72),
+                      fontSize: computeTextSignatureFontSize(overlay.rect.h) * viewport.scale,
                       lineHeight: 1,
                     }}
                   >
@@ -424,6 +521,8 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                   <button
                     type="button"
                     title="Delete signature"
+                    aria-label="Delete signature"
+                    onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
                       onRemoveOverlay(overlay.id);
@@ -432,10 +531,13 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                   >
                     <Trash2 className="h-3 w-3" />
                   </button>
-                  <div
+                  <button
+                    type="button"
                     title="Drag to resize"
+                    aria-label="Resize signature"
+                    onClick={(e) => e.stopPropagation()}
                     onPointerDown={(e) => startDrag(e, overlay, 'resize')}
-                    className="absolute -bottom-1.5 -right-1.5 h-3.5 w-3.5 cursor-nwse-resize rounded-sm border-2 border-white bg-zinc-900 shadow"
+                    className={`absolute h-3.5 w-3.5 rounded-sm border-2 border-white bg-zinc-900 shadow ${resizeHandlePositionClass(rotDelta)}`}
                   />
                 </>
               )}

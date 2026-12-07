@@ -1,27 +1,19 @@
 import React, { useEffect, useId, useState } from 'react';
 import { motion } from 'motion/react';
-import { canKeepFillable, type DocState, type ExportOptions } from '../state/doc-state';
+import type { DocState } from '../state/doc-state';
 import {
+  COMPRESSION_STOPS,
+  deriveExportPlan,
   formatByteSize,
   type CompressionPreset,
   type ExportFormat,
-} from '../render/raster-export';
+  type ExportRequest,
+  type ImageExportDpi,
+} from '../export/export-pipeline';
 import { Modal } from './Modal';
 import { MorphExportIcon, SPRING_SNAP } from './motion';
 
-export type ExportRequest =
-  | {
-      format: 'pdf';
-      filename: string;
-      compression: CompressionPreset;
-      opts: ExportOptions;
-    }
-  | {
-      format: 'png' | 'jpeg';
-      filename: string;
-      dpi: 150 | 220;
-      pageKeys?: string[];
-    };
+export type { ExportRequest } from '../export/export-pipeline';
 
 interface ExportModalProps {
   open: boolean;
@@ -41,34 +33,9 @@ const FORMAT_TABS: Array<{ id: ExportFormat; label: string }> = [
   { id: 'jpeg', label: 'JPG' },
 ];
 
-const COMPRESSION_STOPS: Array<{
-  id: CompressionPreset;
-  label: string;
-  detail: string;
-  note: string;
-  fillScale: number;
-}> = [
-  {
-    id: 'compact',
-    label: 'Compact, 110 DPI',
-    detail: 'Smallest size for strict upload limits',
-    note: 'Rasterizes pages to compressed JPEG (text will not be selectable).',
-    fillScale: 0.04,
-  },
-  {
-    id: 'balanced',
-    label: 'Balanced, 150 DPI',
-    detail: 'Good clarity, smaller scan size',
-    note: 'Rasterizes pages to compressed JPEG for email and portal limits.',
-    fillScale: 0.5,
-  },
-  {
-    id: 'standard',
-    label: 'Standard, lossless vector',
-    detail: 'Crisp selectable text and forms',
-    note: 'Preserves selectable text with lossless object-stream optimization.',
-    fillScale: 1,
-  },
+const IMAGE_DPI_OPTIONS: ReadonlyArray<readonly [ImageExportDpi, string, string]> = [
+  [150, 'Standard, 150 DPI', 'Crisp screen and fast share'],
+  [220, 'High, 220 DPI', 'Sharp print and zoom detail'],
 ];
 
 export const ExportModal: React.FC<ExportModalProps> = ({
@@ -85,10 +52,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const titleId = useId();
   const filenameId = useId();
   const sliderId = useId();
+  const scopeName = useId();
   const [filename, setFilename] = useState(defaultFilename);
   const [format, setFormat] = useState<ExportFormat>('pdf');
   const [compression, setCompression] = useState<CompressionPreset>('standard');
-  const [imageDpi, setImageDpi] = useState<150 | 220>(150);
+  const [imageDpi, setImageDpi] = useState<ImageExportDpi>(150);
   const [onlySelected, setOnlySelected] = useState(false);
   const [flattenForms, setFlattenForms] = useState(true);
   const [stripMetadata, setStripMetadata] = useState(true);
@@ -107,15 +75,29 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       ? docState.pages.filter((p) => selectedPageKeys.has(p.key)).map((p) => p.key)
       : undefined;
 
-  const exportPageCount = pageKeys ? pageKeys.length : docState.pages.length;
-  const singleSourceEligible =
-    compression === 'standard' && canKeepFillable(docState, pageKeys);
-  const effectiveFlatten = singleSourceEligible ? flattenForms : true;
+  const draftRequest: ExportRequest =
+    format === 'pdf'
+      ? {
+          format: 'pdf',
+          filename,
+          compression,
+          opts: {
+            keepFillable: !flattenForms,
+            stripMetadata,
+            pageKeys,
+          },
+        }
+      : {
+          format,
+          filename,
+          dpi: imageDpi,
+          pageKeys,
+        };
 
-  const sourceTotalBytes = Object.values(docState.sources).reduce(
-    (sum, s) => sum + s.bytes.byteLength,
-    0,
-  );
+  const plan = deriveExportPlan(docState, draftRequest);
+  const exportPageCount = plan.pageCount;
+  const singleSourceEligible = plan.canKeepFillable;
+  const effectiveFlatten = !plan.effectiveKeepFillable;
 
   const stopIndex = Math.max(
     0,
@@ -133,7 +115,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               : 'Fillable'
             : activeStop.label,
           stripMetadata ? 'Metadata stripped' : 'Metadata kept',
-          sourceTotalBytes > 0 ? `Source ${formatByteSize(sourceTotalBytes)}` : null,
+          plan.baselineBytes > 0 ? `Source ${formatByteSize(plan.baselineBytes)}` : null,
         ].filter(Boolean)
       : [
           `${exportPageCount} ${exportPageCount === 1 ? 'page' : 'pages'}`,
@@ -155,14 +137,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   })();
 
   const handleSubmit = () => {
-    const cleanBase = (filename.trim() || 'document.pdf').replace(/\.(pdf|png|jpe?g|zip)$/i, '');
     if (format === 'pdf') {
       onExport({
         format: 'pdf',
-        filename: `${cleanBase}.pdf`,
+        filename: plan.filename,
         compression,
         opts: {
-          keepFillable: !effectiveFlatten,
+          keepFillable: plan.effectiveKeepFillable,
           stripMetadata,
           pageKeys,
         },
@@ -172,7 +153,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
     onExport({
       format,
-      filename: cleanBase,
+      filename: plan.baseName,
       dpi: imageDpi,
       pageKeys,
     });
@@ -210,7 +191,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       footer={footer}
     >
       <div className="space-y-4 p-5">
-        {/* Format Segmented Track */}
         <div
           role="tablist"
           aria-label="Output format"
@@ -226,7 +206,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 aria-selected={active}
                 onClick={() => setFormat(tab.id)}
                 className={`relative cursor-pointer rounded-md py-1.5 text-xs font-medium transition-colors ${
-                  active ? 'font-semibold text-[var(--ink)]' : 'text-[var(--text-muted)] hover:text-[var(--ink)]'
+                  active
+                    ? 'font-semibold text-[var(--ink)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--ink)]'
                 }`}
               >
                 {active && (
@@ -266,6 +248,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <label className="flex cursor-pointer items-center gap-1.5">
                 <input
                   type="radio"
+                  name={scopeName}
                   checked={!onlySelected}
                   onChange={() => setOnlySelected(false)}
                   className="accent-[var(--cobalt)]"
@@ -275,6 +258,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <label className="flex cursor-pointer items-center gap-1.5">
                 <input
                   type="radio"
+                  name={scopeName}
                   checked={onlySelected}
                   onChange={() => setOnlySelected(true)}
                   className="accent-[var(--cobalt)]"
@@ -287,7 +271,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
         {format === 'pdf' ? (
           <>
-            {/* Tactile 3-Stop Compression Slider */}
             <div className="space-y-2.5 rounded-lg border border-[var(--rule)] bg-[var(--paper)] p-3.5">
               <div className="flex items-center justify-between text-xs">
                 <label htmlFor={sliderId} className="font-medium text-[var(--text-muted)]">
@@ -307,36 +290,26 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   id={sliderId}
                   type="range"
                   min={0}
-                  max={2}
+                  max={COMPRESSION_STOPS.length - 1}
                   step={1}
                   value={stopIndex}
+                  aria-valuetext={activeStop.label}
                   onChange={(e) => setCompression(COMPRESSION_STOPS[Number(e.target.value)].id)}
                   className="k-slider relative z-10 w-full"
                 />
               </div>
 
               <div className="flex justify-between font-mono-ui text-[11px] text-[var(--text-muted)]">
-                <button
-                  type="button"
-                  onClick={() => setCompression('compact')}
-                  className="cursor-pointer hover:text-[var(--ink)]"
-                >
-                  Compact
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCompression('balanced')}
-                  className="cursor-pointer hover:text-[var(--ink)]"
-                >
-                  Balanced
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCompression('standard')}
-                  className="cursor-pointer hover:text-[var(--ink)]"
-                >
-                  Standard
-                </button>
+                {COMPRESSION_STOPS.map((stop) => (
+                  <button
+                    key={stop.id}
+                    type="button"
+                    onClick={() => setCompression(stop.id)}
+                    className="cursor-pointer hover:text-[var(--ink)]"
+                  >
+                    {stop.shortLabel}
+                  </button>
+                ))}
               </div>
 
               <p className="body-pretty text-xs leading-relaxed text-[var(--text-muted)]">
@@ -344,7 +317,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               </p>
             </div>
 
-            {/* Connected Multi-Select Export Safeguards */}
             <div className="space-y-1.5">
               <div className="text-xs font-medium text-[var(--text-muted)]">Export safeguards</div>
               <div role="group" aria-label="Export safeguards" className="safeguard-tray w-full">
@@ -379,12 +351,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           <div className="rounded-lg border border-[var(--rule)] bg-[var(--paper)] p-3.5">
             <div className="mb-2 text-xs font-medium text-[var(--text-muted)]">Image resolution</div>
             <div role="radiogroup" aria-label="Image resolution" className="grid grid-cols-2 gap-2">
-              {(
-                [
-                  [150, 'Standard, 150 DPI', 'Crisp screen and fast share'],
-                  [220, 'High, 220 DPI', 'Sharp print and zoom detail'],
-                ] as const
-              ).map(([dpiVal, title, sub]) => {
+              {IMAGE_DPI_OPTIONS.map(([dpiVal, title, sub]) => {
                 const selected = imageDpi === dpiVal;
                 return (
                   <button

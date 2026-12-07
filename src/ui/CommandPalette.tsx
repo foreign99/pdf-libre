@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Search } from 'lucide-react';
+import { useDialogScope } from './dialog-scope';
 import { SPRING_FAST, SPRING_SNAP } from './motion';
 
 export interface CommandAction {
@@ -26,6 +27,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const [activeIndex, setActiveIndex] = useState(0);
   const dialogRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const wasOpenRef = useRef(false);
 
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -36,50 +38,24 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     });
   }, [actions, query]);
 
-  useEffect(() => {
-    setActiveIndex(0);
-  }, [query, open]);
+  useDialogScope({
+    open,
+    containerRef: dialogRef,
+    initialFocusRef: inputRef,
+    onClose,
+  });
 
   useEffect(() => {
-    if (!open) return;
-    setQuery('');
+    if (open && !wasOpenRef.current) {
+      setQuery('');
+      setActiveIndex(0);
+    }
+    wasOpenRef.current = open;
+  }, [open]);
+
+  useEffect(() => {
     setActiveIndex(0);
-    const previouslyFocused = document.activeElement as HTMLElement | null;
-    requestAnimationFrame(() => inputRef.current?.focus());
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-        return;
-      }
-
-      if (e.key === 'Tab') {
-        const dialog = dialogRef.current;
-        if (!dialog) return;
-        const focusables = Array.from(
-          dialog.querySelectorAll<HTMLElement>('input, button:not(:disabled)'),
-        );
-        if (focusables.length === 0) return;
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown, true);
-      previouslyFocused?.focus();
-    };
-  }, [open, onClose]);
+  }, [query]);
 
   const execute = (action: CommandAction | undefined) => {
     if (!action) return;
@@ -107,11 +83,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             role="dialog"
             aria-modal="true"
             aria-label="Command menu"
+            tabIndex={-1}
             initial={{ opacity: 0, y: 8, scale: 0.985 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 6, scale: 0.985 }}
             transition={SPRING_SNAP}
-            className="w-full max-w-md overflow-hidden rounded-xl border border-[var(--rule-strong)] bg-[var(--paper-raised)] shadow-[0_24px_64px_rgba(17,24,39,0.28)]"
+            className="w-full max-w-md overflow-hidden rounded-xl border border-[var(--rule-strong)] bg-[var(--paper-raised)] shadow-[0_24px_64px_rgba(17,24,39,0.28)] outline-none"
           >
             <div className="flex items-center gap-2.5 border-b border-[var(--rule)] px-3.5 py-2.5">
               <Search className="size-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />

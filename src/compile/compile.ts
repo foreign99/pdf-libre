@@ -26,8 +26,19 @@ import {
   type SignatureAsset,
   type SourceId,
 } from '../state/doc-state';
-import { normalizeQuarterTurn } from '../geometry';
-import type { FontBundle } from './fonts';
+import {
+  MARK_GLYPHS,
+  TEXT_LINE_HEIGHT_RATIO,
+  TEXT_SIGNATURE_METRICS,
+  computeTextSignatureFontSize,
+  normalizeQuarterTurn,
+  rotatePoint,
+} from '../geometry';
+
+export interface FontBundle {
+  unicode: Uint8Array;
+  signature: Uint8Array;
+}
 
 function hexToRgb(hex: string) {
   const clean = hex.replace('#', '').trim();
@@ -130,20 +141,15 @@ function applyFieldValues(
   form.updateFieldAppearances(unicodeFont);
 }
 
-function rotatePoint(
+function offsetRotated(
   originX: number,
   originY: number,
   dx: number,
   dy: number,
   deg: number,
 ): { x: number; y: number } {
-  const rad = (deg * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-  return {
-    x: originX + dx * cos - dy * sin,
-    y: originY + dx * sin + dy * cos,
-  };
+  const r = rotatePoint(dx, dy, deg);
+  return { x: originX + r.x, y: originY + r.y };
 }
 
 async function drawOverlaysOnPage(
@@ -159,10 +165,10 @@ async function drawOverlaysOnPage(
     if (overlay.kind === 'text') {
       if (!overlay.text) continue;
       const lines = overlay.text.split(/\r?\n/);
-      const lineHeight = overlay.size * 1.25;
+      const lineHeight = overlay.size * TEXT_LINE_HEIGHT_RATIO;
       const color = hexToRgb(overlay.color);
       for (let i = 0; i < lines.length; i++) {
-        const pt = rotatePoint(
+        const pt = offsetRotated(
           overlay.at.x,
           overlay.at.y,
           0,
@@ -181,27 +187,29 @@ async function drawOverlaysOnPage(
     } else if (overlay.kind === 'mark') {
       const s = overlay.size;
       const color = hexToRgb(overlay.color);
-      const thickness = Math.max(1.5, s * 0.14);
       const r = overlay.rotation;
       const ox = overlay.at.x;
       const oy = overlay.at.y;
+      const desc = MARK_GLYPHS[overlay.glyph];
 
-      if (overlay.glyph === 'check') {
-        const p1 = rotatePoint(ox, oy, s * 0.1, s * 0.45, r);
-        const p2 = rotatePoint(ox, oy, s * 0.38, s * 0.15, r);
-        const p3 = rotatePoint(ox, oy, s * 0.92, s * 0.85, r);
-        page.drawLine({ start: p1, end: p2, thickness, color, lineCap: LineCapStyle.Round });
-        page.drawLine({ start: p2, end: p3, thickness, color, lineCap: LineCapStyle.Round });
-      } else if (overlay.glyph === 'cross') {
-        const a1 = rotatePoint(ox, oy, s * 0.15, s * 0.15, r);
-        const a2 = rotatePoint(ox, oy, s * 0.85, s * 0.85, r);
-        const b1 = rotatePoint(ox, oy, s * 0.15, s * 0.85, r);
-        const b2 = rotatePoint(ox, oy, s * 0.85, s * 0.15, r);
-        page.drawLine({ start: a1, end: a2, thickness, color, lineCap: LineCapStyle.Round });
-        page.drawLine({ start: b1, end: b2, thickness, color, lineCap: LineCapStyle.Round });
-      } else if (overlay.glyph === 'dot') {
-        const center = rotatePoint(ox, oy, s * 0.5, s * 0.5, r);
-        page.drawCircle({ x: center.x, y: center.y, size: s * 0.28, color });
+      if (desc.kind === 'polylines') {
+        const thickness = Math.max(desc.minStrokePt, s * desc.strokeWidthRatio);
+        for (const polyline of desc.polylines) {
+          for (let i = 0; i < polyline.length - 1; i++) {
+            const [x1, y1] = polyline[i];
+            const [x2, y2] = polyline[i + 1];
+            page.drawLine({
+              start: offsetRotated(ox, oy, s * x1, s * y1, r),
+              end: offsetRotated(ox, oy, s * x2, s * y2, r),
+              thickness,
+              color,
+              lineCap: LineCapStyle.Round,
+            });
+          }
+        }
+      } else {
+        const center = offsetRotated(ox, oy, s * desc.cx, s * desc.cy, r);
+        page.drawCircle({ x: center.x, y: center.y, size: s * desc.r, color });
       }
     } else if (overlay.kind === 'signature') {
       const asset = Object.hasOwn(signatures, overlay.signatureId)
@@ -223,12 +231,12 @@ async function drawOverlaysOnPage(
           rotate: degrees(overlay.rotation),
         });
       } else if (asset.kind === 'text') {
-        const textSize = Math.max(10, overlay.rect.h * 0.72);
-        const baselineOffset = rotatePoint(
+        const textSize = computeTextSignatureFontSize(overlay.rect.h);
+        const baselineOffset = offsetRotated(
           overlay.rect.x,
           overlay.rect.y,
-          overlay.rect.w * 0.04,
-          overlay.rect.h * 0.22,
+          overlay.rect.w * TEXT_SIGNATURE_METRICS.baselineXRatio,
+          overlay.rect.h * TEXT_SIGNATURE_METRICS.baselineYRatio,
           overlay.rotation,
         );
         page.drawText(asset.text, {

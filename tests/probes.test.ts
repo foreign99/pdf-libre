@@ -8,7 +8,7 @@ import { compileDocument } from '../src/compile/compile';
 import { canKeepFillable, createEmptyDocState } from '../src/state/doc-state';
 import { docReducer } from '../src/state/reducer';
 import { createInitialHistory, historyReducer } from '../src/state/history';
-import type { FontBundle } from '../src/compile/fonts';
+import type { FontBundle } from '../src/compile/compile';
 
 const fonts: FontBundle = {
   unicode: new Uint8Array(
