@@ -6,7 +6,7 @@ export type WorkflowIndex = 0 | 1 | 2 | 3;
 interface HeroDeckProps {
   activeSheet: WorkflowIndex;
   onSelectSheet: (idx: WorkflowIndex) => void;
-  onActivateSheet: (idx: WorkflowIndex) => void;
+  onActivateSheet: () => void;
 }
 
 /**
@@ -39,7 +39,7 @@ export const HeroDeck: React.FC<HeroDeckProps> = ({
 
   const handleSheetClick = (idx: WorkflowIndex) => {
     if (idx === activeSheet) {
-      onActivateSheet(idx);
+      onActivateSheet();
     } else {
       onSelectSheet(idx);
     }
@@ -65,7 +65,7 @@ export const HeroDeck: React.FC<HeroDeckProps> = ({
           type="button"
           data-pos={relPos(0)}
           onClick={() => handleSheetClick(0)}
-          aria-label="Fill forms preview: Release and Waiver. Activate to try sample form."
+          aria-label="Fill forms preview: Release and Waiver. Activate to open a PDF to fill."
           className="deck-sheet flex cursor-pointer flex-col justify-between rounded-xl p-5"
           style={{ backgroundColor: 'var(--sheet-form)' }}
         >
@@ -115,7 +115,7 @@ export const HeroDeck: React.FC<HeroDeckProps> = ({
             style={{ borderColor: 'var(--rule)' }}
           >
             <span className="font-mono-ui">Page 1 of 2</span>
-            <span className="font-medium text-[var(--cobalt-ink)]">Try sample form</span>
+            <span className="font-medium text-[var(--cobalt-ink)]">Open PDF to fill</span>
           </div>
         </button>
 
@@ -124,7 +124,7 @@ export const HeroDeck: React.FC<HeroDeckProps> = ({
           type="button"
           data-pos={relPos(1)}
           onClick={() => handleSheetClick(1)}
-          aria-label="Sign preview: Local signature vault. Activate to open PDF for signing."
+          aria-label="Sign preview: Local signature vault. Activate to open a PDF to sign."
           className="deck-sheet flex cursor-pointer flex-col justify-between rounded-xl p-5"
           style={{ backgroundColor: 'var(--sheet-sign)' }}
         >
@@ -179,7 +179,7 @@ export const HeroDeck: React.FC<HeroDeckProps> = ({
           type="button"
           data-pos={relPos(2)}
           onClick={() => handleSheetClick(2)}
-          aria-label="Compress preview: Balanced 150 DPI reduces file size for upload limits. Activate to compress a PDF."
+          aria-label="Compress preview: Balanced 150 DPI reduces file size for upload limits. Activate to open a PDF to compress."
           className="deck-sheet flex cursor-pointer flex-col justify-between rounded-xl p-5"
           style={{ backgroundColor: 'var(--sheet-compress)' }}
         >
@@ -219,7 +219,7 @@ export const HeroDeck: React.FC<HeroDeckProps> = ({
             style={{ borderColor: 'var(--rule)' }}
           >
             <span className="font-mono-ui">150 DPI balanced</span>
-            <span className="font-medium text-[var(--cobalt-ink)]">Choose PDF</span>
+            <span className="font-medium text-[var(--cobalt-ink)]">Open PDF to compress</span>
           </div>
         </button>
 
@@ -228,7 +228,7 @@ export const HeroDeck: React.FC<HeroDeckProps> = ({
           type="button"
           data-pos={relPos(3)}
           onClick={() => handleSheetClick(3)}
-          aria-label="Images to PDF preview: Combine PNG and JPEG scans into one PDF. Activate to pick images."
+          aria-label="Images to PDF preview: Combine PNG and JPEG scans into one PDF. Activate to choose images."
           className="deck-sheet flex cursor-pointer flex-col justify-between rounded-xl p-5"
           style={{ backgroundColor: 'var(--sheet-images)' }}
         >
@@ -267,7 +267,7 @@ export const HeroDeck: React.FC<HeroDeckProps> = ({
             style={{ borderColor: 'var(--rule)' }}
           >
             <span>EXIF metadata stripped</span>
-            <span className="font-medium text-[var(--cobalt-ink)]">Pick images</span>
+            <span className="font-medium text-[var(--cobalt-ink)]">Choose images</span>
           </div>
         </button>
       </div>

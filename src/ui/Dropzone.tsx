@@ -21,6 +21,7 @@ interface DropzoneProps {
 const WORKFLOWS: Array<{
   idx: WorkflowIndex;
   label: string;
+  cta: string;
   intent: QuickIntent;
   headline: string;
   sub: string;
@@ -28,6 +29,7 @@ const WORKFLOWS: Array<{
   {
     idx: 0,
     label: 'Fill forms',
+    cta: 'Open PDF to fill',
     intent: 'fill',
     headline: 'Drop PDFs or PNG/JPG images here',
     sub: 'Fill Unicode AcroForms, merge multiple files, or type directly on scanned pages.',
@@ -35,6 +37,7 @@ const WORKFLOWS: Array<{
   {
     idx: 1,
     label: 'Sign',
+    cta: 'Open PDF to sign',
     intent: 'sign',
     headline: 'Drop a PDF to sign locally',
     sub: 'Draw, type, or upload a clean PNG signature with an optional device-only vault.',
@@ -42,6 +45,7 @@ const WORKFLOWS: Array<{
   {
     idx: 2,
     label: 'Compress',
+    cta: 'Open PDF to compress',
     intent: 'compress',
     headline: 'Drop a large PDF to compress',
     sub: 'Choose Standard, Balanced, or Compact compression to fit portal upload limits.',
@@ -49,6 +53,7 @@ const WORKFLOWS: Array<{
   {
     idx: 3,
     label: 'Images to PDF',
+    cta: 'Choose images',
     intent: 'images-to-pdf',
     headline: 'Drop PNG or JPG images to combine',
     sub: 'Convert photos and scans into a single PDF with camera EXIF metadata stripped.',
@@ -104,19 +109,6 @@ export const Dropzone: React.FC<DropzoneProps> = ({
     onQuickIntent?.(WORKFLOWS[idx].intent);
   };
 
-  const handleActivateSheet = (idx: WorkflowIndex) => {
-    onQuickIntent?.(WORKFLOWS[idx].intent);
-    if (idx === 0) {
-      onLoadSample();
-      return;
-    }
-    if (idx === 3) {
-      imageInputRef.current?.click();
-      return;
-    }
-    inputRef.current?.click();
-  };
-
   const handlePrimaryOpen = () => {
     onQuickIntent?.(activeWorkflow.intent);
     if (activeSheet === 3) {
@@ -124,6 +116,19 @@ export const Dropzone: React.FC<DropzoneProps> = ({
       return;
     }
     inputRef.current?.click();
+  };
+
+  const handleTabKeyDown = (e: React.KeyboardEvent, idx: WorkflowIndex) => {
+    const count = WORKFLOWS.length;
+    let next: number;
+    if (e.key === 'ArrowRight') next = (idx + 1) % count;
+    else if (e.key === 'ArrowLeft') next = (idx + count - 1) % count;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = count - 1;
+    else return;
+    e.preventDefault();
+    handleSelectWorkflow(next as WorkflowIndex);
+    tabRefs.current[next]?.focus();
   };
 
   return (
@@ -206,22 +211,13 @@ export const Dropzone: React.FC<DropzoneProps> = ({
                         }}
                         type="button"
                         role="tab"
+                        id={`workflow-tab-${wf.idx}`}
+                        aria-controls="workflow-panel"
                         aria-selected={selected}
+                        tabIndex={selected ? 0 : -1}
                         disabled={loading}
                         onClick={() => handleSelectWorkflow(wf.idx)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'ArrowRight') {
-                            e.preventDefault();
-                            const next = ((wf.idx + 1) % 4) as WorkflowIndex;
-                            handleSelectWorkflow(next);
-                            tabRefs.current[next]?.focus();
-                          } else if (e.key === 'ArrowLeft') {
-                            e.preventDefault();
-                            const prev = ((wf.idx + 3) % 4) as WorkflowIndex;
-                            handleSelectWorkflow(prev);
-                            tabRefs.current[prev]?.focus();
-                          }
-                        }}
+                        onKeyDown={(e) => handleTabKeyDown(e, wf.idx)}
                         className={`relative cursor-pointer rounded-md px-3 py-1.5 text-xs transition-colors disabled:opacity-50 ${
                           selected
                             ? 'font-semibold text-[var(--ink)]'
@@ -246,6 +242,9 @@ export const Dropzone: React.FC<DropzoneProps> = ({
               {/* Magnetic Dropzone Panel */}
               <motion.div
                 ref={cardRef}
+                role="tabpanel"
+                id="workflow-panel"
+                aria-labelledby={`workflow-tab-${activeSheet}`}
                 style={reducedMotion ? undefined : { x, y }}
                 animate={{ scale: dragging && !reducedMotion ? 1.012 : 1 }}
                 transition={SPRING_FAST}
@@ -338,11 +337,7 @@ export const Dropzone: React.FC<DropzoneProps> = ({
                       onClick={handlePrimaryOpen}
                       className="btn-tactile-ink inline-flex min-h-[40px] cursor-pointer items-center rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      {loading
-                        ? 'Opening…'
-                        : activeSheet === 3
-                          ? 'Choose images'
-                          : 'Open PDF or images'}
+                      {loading ? 'Opening…' : activeWorkflow.cta}
                     </button>
 
                     <button
@@ -372,7 +367,7 @@ export const Dropzone: React.FC<DropzoneProps> = ({
               <HeroDeck
                 activeSheet={activeSheet}
                 onSelectSheet={handleSelectWorkflow}
-                onActivateSheet={handleActivateSheet}
+                onActivateSheet={handlePrimaryOpen}
               />
             </div>
           </div>
