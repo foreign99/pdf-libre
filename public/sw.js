@@ -9,7 +9,7 @@ self.addEventListener('install', (event) => {
         '/manifest.webmanifest',
         '/icon.svg',
         '/theme-init.js',
-        '/pdfjs/pdf.worker.min.mjs',
+        '/pdfjs/v__PDFJS_VERSION__/pdf.worker.min.mjs',
         '/fonts/Inter-Regular.ttf',
         '/fonts/Caveat-SemiBold.ttf',
         '/fonts/InstrumentSerif-Regular.woff2',
@@ -51,17 +51,24 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => caches.match(req).then((cached) => cached || caches.match('/index.html'))),
+        .catch(() =>
+          // Scoped to this cache: caches.match() would also search stale caches an old SW may recreate.
+          caches
+            .open(CACHE_NAME)
+            .then((cache) => cache.match(req).then((cached) => cached || cache.match('/index.html'))),
+        ),
     );
     return;
   }
 
   // Cache-first for hashed/static same-origin assets
   event.respondWith(
-    caches.match(req).then((cached) => {
+    caches.open(CACHE_NAME).then((cache) => cache.match(req)).then((cached) => {
       if (cached) return cached;
       return fetch(req).then((res) => {
-        if (res.ok && res.type === 'basic' && !res.redirected) {
+        // SPA fallbacks answer missing assets with index.html and 200; never store that under an asset URL.
+        const isHtml = (res.headers.get('Content-Type') || '').toLowerCase().includes('text/html');
+        if (res.ok && res.type === 'basic' && !res.redirected && !isHtml) {
           const clone = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
         }

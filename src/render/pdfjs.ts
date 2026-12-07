@@ -6,12 +6,15 @@ import './text-layer.css';
 // Only documents opened through openPdfForRender carry destroy(), so the type says so.
 export type RenderDocument = PDFDocumentProxy & { destroy(): Promise<void> };
 
+// Versioned path: the build copies assets to public/pdfjs/v<version>/ and the SW precaches the same path.
+const PDFJS_BASE = `/pdfjs/v${pdfjs.version}/`;
+
 let workerConfigured = false;
 
 function ensureWorker(): void {
   if (workerConfigured) return;
   if (typeof window !== 'undefined') {
-    pdfjs.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.mjs';
+    pdfjs.GlobalWorkerOptions.workerSrc = `${PDFJS_BASE}pdf.worker.min.mjs`;
   }
   workerConfigured = true;
 }
@@ -39,10 +42,10 @@ export async function openPdfForRender(
     data: copy,
     password,
     enableXfa: false,
-    cMapUrl: '/pdfjs/cmaps/',
+    cMapUrl: `${PDFJS_BASE}cmaps/`,
     cMapPacked: true,
-    standardFontDataUrl: '/pdfjs/standard_fonts/',
-    wasmUrl: '/pdfjs/wasm/',
+    standardFontDataUrl: `${PDFJS_BASE}standard_fonts/`,
+    wasmUrl: `${PDFJS_BASE}wasm/`,
     // No rendererSrc is configured, so pages already render on the main thread; keep it explicit.
     disableWorkerRendering: true,
   });
