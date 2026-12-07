@@ -1,25 +1,17 @@
 const CACHE_NAME = 'pdf-libre-__BUILD_ID__';
 
+// Filled in at build time (vite.config.ts) with every built file except the pdf.js character maps,
+// which are fetched and cached on demand. Precaching the bundles is what makes the first visit work offline.
+const PRECACHE_URLS = ['/' /*__PRECACHE_URLS__*/];
+
+// These are our own static files, identical for every requester. Some hosts add Vary (for example
+// Vary: Origin), which would make a precached entry miss for a request with different headers.
+const MATCH = { ignoreVary: true };
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) =>
-      cache.addAll([
-        '/',
-        '/index.html',
-        '/manifest.webmanifest',
-        '/icon.svg',
-        '/theme-init.js',
-        '/pdfjs/v__PDFJS_VERSION__/pdf.worker.min.mjs',
-        '/fonts/Inter-Regular.ttf',
-        '/fonts/Caveat-SemiBold.ttf',
-        '/fonts/InstrumentSerif-Regular.woff2',
-        '/fonts/InstrumentSerif-Italic.woff2',
-        '/fonts/PlusJakartaSans-Regular.woff2',
-        '/fonts/PlusJakartaSans-Medium.woff2',
-        '/fonts/PlusJakartaSans-SemiBold.woff2',
-        '/fonts/IBMPlexMono-Regular.woff2',
-        '/fonts/IBMPlexMono-Medium.woff2',
-      ]),
+      cache.addAll(PRECACHE_URLS),
     ),
   );
   self.skipWaiting();
@@ -55,7 +47,7 @@ self.addEventListener('fetch', (event) => {
           // Scoped to this cache: caches.match() would also search stale caches an old SW may recreate.
           caches
             .open(CACHE_NAME)
-            .then((cache) => cache.match(req).then((cached) => cached || cache.match('/index.html'))),
+            .then((cache) => cache.match(req, MATCH).then((cached) => cached || cache.match('/index.html', MATCH))),
         ),
     );
     return;
@@ -63,7 +55,7 @@ self.addEventListener('fetch', (event) => {
 
   // Cache-first for hashed/static same-origin assets
   event.respondWith(
-    caches.open(CACHE_NAME).then((cache) => cache.match(req)).then((cached) => {
+    caches.open(CACHE_NAME).then((cache) => cache.match(req, MATCH)).then((cached) => {
       if (cached) return cached;
       return fetch(req).then((res) => {
         // SPA fallbacks answer missing assets with index.html and 200; never store that under an asset URL.

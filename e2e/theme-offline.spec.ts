@@ -40,12 +40,8 @@ test('sample opens offline after a warm reload under the service worker', async 
   await expectSampleOpensOffline(page, context);
 });
 
-// Known app bug: public/sw.js precaches only static files. Hashed bundles and lazily loaded chunks
-// (compile worker that builds the sample, pdf.js wrapper) are cached only when first requested while
-// the worker controls the page, and the very first load runs before that. Going offline straight
-// after first load therefore cannot open the sample.
+// The service worker precaches the app bundles at install, so the very first visit already works offline.
 test('sample opens offline right after first load', async ({ page, context }) => {
-  test.fail(true, 'sw.js does not precache hashed bundles or lazy chunks');
   await page.goto('/');
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   await expectSampleOpensOffline(page, context);
