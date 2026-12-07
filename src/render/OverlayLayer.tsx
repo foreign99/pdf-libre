@@ -12,11 +12,14 @@ import {
   anchoredPdfRectToViewport,
   computeTextSignatureFontSize,
   createOverlayAtViewportPoint,
+  createRedactOverlayFromViewportRect,
   pdfPointToViewport,
+  resizeRedactOverlayByViewportDelta,
   resizeSignatureOverlayByViewportDelta,
   screenRotationDelta,
   translateOverlayByViewportDelta,
   type ViewportLike,
+  type ViewportRect,
 } from '../geometry';
 
 interface OverlayLayerProps {
@@ -120,8 +123,9 @@ function useResolvedPngUrls(
 }
 
 function resizeHandlePositionClass(rotDelta: QuarterTurn): string {
-  if (rotDelta === 180) return '-bottom-1.5 -left-1.5 cursor-nesw-resize';
-  if (rotDelta === 270) return '-top-1.5 -left-1.5 cursor-nwse-resize';
+  if (rotDelta === 90) return '-bottom-1.5 -left-1.5 cursor-nesw-resize';
+  if (rotDelta === 180) return '-top-1.5 -left-1.5 cursor-nwse-resize';
+  if (rotDelta === 270) return '-top-1.5 -right-1.5 cursor-nesw-resize';
   return '-bottom-1.5 -right-1.5 cursor-nwse-resize';
 }
 
@@ -146,9 +150,11 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
+  const skipNextClickRef = useRef(false);
   const pngUrls = useResolvedPngUrls(externalPngUrls, overlays, signatures);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [draftOverlay, setDraftOverlay] = useState<Overlay | null>(null);
+  const [draftRedactBox, setDraftRedactBox] = useState<ViewportRect | null>(null);
 
   useEffect(() => {
     return () => {
@@ -157,7 +163,78 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
     };
   }, []);
 
+  const handleBackgroundPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activeTool !== 'redact' || e.button !== 0 || e.target !== containerRef.current) return;
+    e.preventDefault();
+    dragCleanupRef.current?.();
+    onSelectOverlay(null);
+
+    const bounds = containerRef.current.getBoundingClientRect();
+    const startX = e.clientX - bounds.left;
+    const startY = e.clientY - bounds.top;
+    let currentRect: ViewportRect = { left: startX, top: startY, width: 0, height: 0 };
+    let moved = false;
+
+    const handleMove = (ev: PointerEvent) => {
+      const curX = Math.max(0, Math.min(bounds.width, ev.clientX - bounds.left));
+      const curY = Math.max(0, Math.min(bounds.height, ev.clientY - bounds.top));
+      const width = Math.abs(curX - startX);
+      const height = Math.abs(curY - startY);
+      if (width >= 6 || height >= 6) moved = true;
+      currentRect = {
+        left: Math.min(startX, curX),
+        top: Math.min(startY, curY),
+        width,
+        height,
+      };
+      if (moved) setDraftRedactBox(currentRect);
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleCancel);
+      if (dragCleanupRef.current === cleanup) {
+        dragCleanupRef.current = null;
+      }
+    };
+
+    const handleCancel = () => {
+      cleanup();
+      setDraftRedactBox(null);
+    };
+
+    const handleUp = () => {
+      cleanup();
+      setDraftRedactBox(null);
+      if (!moved) return;
+      skipNextClickRef.current = true;
+      requestAnimationFrame(() => {
+        skipNextClickRef.current = false;
+      });
+      const id = `ov_${crypto.randomUUID().slice(0, 8)}`;
+      const created = createRedactOverlayFromViewportRect({
+        id,
+        rect: currentRect,
+        viewport,
+        sourceRotation,
+        extraRotation,
+      });
+      onAddOverlay(created);
+      onSelectOverlay(created.id);
+    };
+
+    dragCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleCancel);
+  };
+
   const handleBackgroundClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (skipNextClickRef.current) {
+      skipNextClickRef.current = false;
+      return;
+    }
     if (e.target !== containerRef.current) return;
 
     if (activeTool === 'select') {
@@ -244,6 +321,15 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
           initialAspect,
         );
         setDraftOverlay(latestDraft);
+      } else if (mode === 'resize' && initialOverlay.kind === 'redact') {
+        latestDraft = resizeRedactOverlayByViewportDelta(
+          initialOverlay,
+          dx,
+          dy,
+          viewport,
+          currentPageRotation,
+        );
+        setDraftOverlay(latestDraft);
       }
     };
 
@@ -274,7 +360,10 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
         ) {
           return { ...current, at: committed.at };
         }
-        if (current.kind === 'signature' && committed.kind === 'signature') {
+        if (
+          (current.kind === 'signature' && committed.kind === 'signature') ||
+          (current.kind === 'redact' && committed.kind === 'redact')
+        ) {
           return { ...current, rect: committed.rect };
         }
         return current;
@@ -297,10 +386,25 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
   return (
     <div
       ref={containerRef}
+      onPointerDown={handleBackgroundPointerDown}
       onClick={handleBackgroundClick}
-      className={`absolute inset-0 ${cursorClass}`}
+      className={`absolute inset-0 z-30 ${cursorClass}`}
       style={{ pointerEvents: activeTool === 'select' ? 'none' : 'auto' }}
     >
+      {draftRedactBox && (
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            left: draftRedactBox.left,
+            top: draftRedactBox.top,
+            width: draftRedactBox.width,
+            height: draftRedactBox.height,
+            pointerEvents: 'none',
+          }}
+          className="border-2 border-dashed border-[var(--vermilion)] bg-zinc-950/75"
+        />
+      )}
       {overlays.map((baseOverlay) => {
         const overlay =
           draftOverlay && draftOverlay.id === baseOverlay.id ? draftOverlay : baseOverlay;
@@ -538,6 +642,62 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                     onClick={(e) => e.stopPropagation()}
                     onPointerDown={(e) => startDrag(e, overlay, 'resize')}
                     className={`absolute h-3.5 w-3.5 rounded-sm border-2 border-white bg-zinc-900 shadow ${resizeHandlePositionClass(rotDelta)}`}
+                  />
+                </>
+              )}
+            </div>
+          );
+        }
+
+        if (overlay.kind === 'redact') {
+          const box = anchoredPdfRectToViewport(viewport, overlay.rect, overlay.rotation);
+          return (
+            <div
+              key={overlay.id}
+              role="region"
+              aria-label="Permanent redaction box"
+              onPointerDown={(e) => startDrag(e, overlay, 'move')}
+              style={{
+                position: 'absolute',
+                left: box.left,
+                top: box.top,
+                width: Math.max(12, box.width),
+                height: Math.max(10, box.height),
+                pointerEvents: 'auto',
+              }}
+              className={`group flex cursor-move items-center justify-center bg-zinc-950 transition-shadow ${
+                isSelected
+                  ? 'ring-2 ring-[var(--vermilion)] shadow-md'
+                  : 'border border-dashed border-[var(--vermilion)]/85 hover:ring-1 hover:ring-[var(--vermilion)]'
+              }`}
+            >
+              {box.width >= 56 && box.height >= 16 && (
+                <span className="pointer-events-none select-none font-mono-label text-[8px] tracking-[0.14em] text-white/75 opacity-0 transition-opacity group-hover:opacity-100">
+                  REDACT
+                </span>
+              )}
+              {isSelected && (
+                <>
+                  <button
+                    type="button"
+                    title="Remove redaction"
+                    aria-label="Remove redaction"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onRemoveOverlay(overlay.id);
+                    }}
+                    className="absolute -right-2.5 -top-2.5 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--vermilion)] text-white shadow hover:brightness-110"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                  <button
+                    type="button"
+                    title="Drag to resize redaction"
+                    aria-label="Resize redaction"
+                    onClick={(e) => e.stopPropagation()}
+                    onPointerDown={(e) => startDrag(e, overlay, 'resize')}
+                    className={`absolute h-3.5 w-3.5 rounded-sm border-2 border-white bg-[var(--vermilion)] shadow ${resizeHandlePositionClass(rotDelta)}`}
                   />
                 </>
               )}

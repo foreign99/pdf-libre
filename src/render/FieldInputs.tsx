@@ -28,10 +28,7 @@ export const FieldInputs: React.FC<FieldInputsProps> = ({
   if (widgetsOnPage.length === 0) return null;
 
   return (
-    <div
-      className="absolute inset-0"
-      style={{ pointerEvents: interactive ? 'auto' : 'none' }}
-    >
+    <div className="pointer-events-none absolute inset-0 z-20">
       {widgetsOnPage.map(({ field, widget, idx }) => {
         const box = pdfRectToViewport(viewport, widget.rect);
         const value = Object.hasOwn(values, field.name)
@@ -43,6 +40,7 @@ export const FieldInputs: React.FC<FieldInputsProps> = ({
           top: box.top,
           width: Math.max(12, box.width),
           height: Math.max(12, box.height),
+          pointerEvents: interactive ? 'auto' : 'none',
         };
 
         const key = `${field.name}:${idx}`;

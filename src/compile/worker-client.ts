@@ -1,12 +1,21 @@
-import type { DocState, ExportOptions } from '../state/doc-state';
+import type { DocState, ExportOptions, PdfEncryptionOptions } from '../state/doc-state';
 import type { InspectResult } from './inspect';
-import type { RasterPageInput } from './image-to-pdf';
+import type { PageRasterReplacement, RasterPageInput } from './image-to-pdf';
 import type { WorkerRequest, WorkerResponse } from './compile.worker';
 
 export interface PdfEngine {
   inspectPdf(name: string, bytes: Uint8Array, password?: string): Promise<InspectResult>;
   compileDocument(state: DocState, opts: ExportOptions): Promise<Uint8Array>;
-  buildPdfFromImages(pages: RasterPageInput[], stripMetadata?: boolean): Promise<Uint8Array>;
+  buildPdfFromImages(
+    pages: RasterPageInput[],
+    stripMetadata?: boolean,
+    encryption?: PdfEncryptionOptions,
+  ): Promise<Uint8Array>;
+  replacePagesWithRasters(
+    pdfBytes: Uint8Array,
+    replacements: PageRasterReplacement[],
+    opts?: { stripMetadata?: boolean; encryption?: PdfEncryptionOptions },
+  ): Promise<Uint8Array>;
   createSamplePdf(): Promise<Uint8Array>;
 }
 
@@ -28,6 +37,7 @@ type WorkerRequestPayload = WorkerRequest extends infer R
 type BytesResponseType =
   | 'COMPILE_RESULT'
   | 'BUILD_IMAGE_PDF_RESULT'
+  | 'REPLACE_PAGES_WITH_RASTERS_RESULT'
   | 'CREATE_SAMPLE_RESULT';
 
 interface PendingCall {
@@ -149,12 +159,43 @@ export function createWorkerPdfEngine(
       );
     },
 
-    buildPdfFromImages(pages: RasterPageInput[], stripMetadata = true): Promise<Uint8Array> {
+    buildPdfFromImages(
+      pages: RasterPageInput[],
+      stripMetadata = true,
+      encryption?: PdfEncryptionOptions,
+    ): Promise<Uint8Array> {
       const clonedPages = pages.map((page) => ({ ...page, bytes: cloneBytes(page.bytes) }));
       const transfer = clonedPages.map((page) => page.bytes.buffer);
       return request(
-        { type: 'BUILD_IMAGE_PDF', pages: clonedPages, stripMetadata },
+        { type: 'BUILD_IMAGE_PDF', pages: clonedPages, stripMetadata, encryption },
         (res) => unwrapBytesResponse(res, 'BUILD_IMAGE_PDF_RESULT'),
+        transfer,
+      );
+    },
+
+    replacePagesWithRasters(
+      pdfBytes: Uint8Array,
+      replacements: PageRasterReplacement[],
+      opts?: { stripMetadata?: boolean; encryption?: PdfEncryptionOptions },
+    ): Promise<Uint8Array> {
+      const clonedPdf = cloneBytes(pdfBytes);
+      const clonedReplacements = replacements.map((entry) => ({
+        pageIndex: entry.pageIndex,
+        raster: { ...entry.raster, bytes: cloneBytes(entry.raster.bytes) },
+      }));
+      const transfer: Transferable[] = [
+        clonedPdf.buffer,
+        ...clonedReplacements.map((entry) => entry.raster.bytes.buffer),
+      ];
+      return request(
+        {
+          type: 'REPLACE_PAGES_WITH_RASTERS',
+          pdfBytes: clonedPdf,
+          replacements: clonedReplacements,
+          stripMetadata: opts?.stripMetadata ?? true,
+          encryption: opts?.encryption,
+        },
+        (res) => unwrapBytesResponse(res, 'REPLACE_PAGES_WITH_RASTERS_RESULT'),
         transfer,
       );
     },

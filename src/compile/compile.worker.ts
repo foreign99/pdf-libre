@@ -1,14 +1,33 @@
 /// <reference lib="webworker" />
 import { inspectPdf, type InspectResult } from './inspect';
 import { compileDocument } from './compile';
-import { buildPdfFromImages, type RasterPageInput } from './image-to-pdf';
+import {
+  buildPdfFromImages,
+  replacePagesWithRasters,
+  type PageRasterReplacement,
+  type RasterPageInput,
+} from './image-to-pdf';
 import { createSampleFormPdf } from './sample-pdf';
-import type { DocState, ExportOptions } from '../state/doc-state';
+import type { DocState, ExportOptions, PdfEncryptionOptions } from '../state/doc-state';
 
 export type WorkerRequest =
   | { id: number; type: 'INSPECT'; name: string; bytes: Uint8Array; password: string }
   | { id: number; type: 'COMPILE'; state: DocState; opts: ExportOptions }
-  | { id: number; type: 'BUILD_IMAGE_PDF'; pages: RasterPageInput[]; stripMetadata: boolean }
+  | {
+      id: number;
+      type: 'BUILD_IMAGE_PDF';
+      pages: RasterPageInput[];
+      stripMetadata: boolean;
+      encryption?: PdfEncryptionOptions;
+    }
+  | {
+      id: number;
+      type: 'REPLACE_PAGES_WITH_RASTERS';
+      pdfBytes: Uint8Array;
+      replacements: PageRasterReplacement[];
+      stripMetadata: boolean;
+      encryption?: PdfEncryptionOptions;
+    }
   | { id: number; type: 'CREATE_SAMPLE' };
 
 export type WorkerResponse =
@@ -17,6 +36,8 @@ export type WorkerResponse =
   | { id: number; type: 'COMPILE_RESULT'; ok: false; error: string }
   | { id: number; type: 'BUILD_IMAGE_PDF_RESULT'; ok: true; bytes: Uint8Array }
   | { id: number; type: 'BUILD_IMAGE_PDF_RESULT'; ok: false; error: string }
+  | { id: number; type: 'REPLACE_PAGES_WITH_RASTERS_RESULT'; ok: true; bytes: Uint8Array }
+  | { id: number; type: 'REPLACE_PAGES_WITH_RASTERS_RESULT'; ok: false; error: string }
   | { id: number; type: 'CREATE_SAMPLE_RESULT'; ok: true; bytes: Uint8Array }
   | { id: number; type: 'CREATE_SAMPLE_RESULT'; ok: false; error: string };
 
@@ -28,6 +49,7 @@ interface WorkerFontBundle {
 type BytesResponseType =
   | 'COMPILE_RESULT'
   | 'BUILD_IMAGE_PDF_RESULT'
+  | 'REPLACE_PAGES_WITH_RASTERS_RESULT'
   | 'CREATE_SAMPLE_RESULT';
 
 let cachedFonts: Promise<WorkerFontBundle> | null = null;
@@ -137,7 +159,25 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         msg.id,
         'BUILD_IMAGE_PDF_RESULT',
         'Image conversion failed.',
-        () => buildPdfFromImages(msg.pages, { stripMetadata: msg.stripMetadata }),
+        () =>
+          buildPdfFromImages(msg.pages, {
+            stripMetadata: msg.stripMetadata,
+            encryption: msg.encryption,
+          }),
+      );
+      return;
+    }
+
+    case 'REPLACE_PAGES_WITH_RASTERS': {
+      await handleBytesOperation(
+        msg.id,
+        'REPLACE_PAGES_WITH_RASTERS_RESULT',
+        'Redaction export failed.',
+        () =>
+          replacePagesWithRasters(msg.pdfBytes, msg.replacements, {
+            stripMetadata: msg.stripMetadata,
+            encryption: msg.encryption,
+          }),
       );
       return;
     }

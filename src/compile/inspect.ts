@@ -152,6 +152,7 @@ export async function inspectPdf(
         name,
         bytes: ownedBytes,
         password,
+        wasPasswordProtected: password.length > 0,
         pageCount: pages.length,
         pageRotations,
         fields,

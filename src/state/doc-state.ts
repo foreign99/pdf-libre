@@ -31,6 +31,7 @@ export interface Source {
   name: string;
   bytes: Uint8Array;
   password: string;
+  wasPasswordProtected?: boolean;
   pageCount: number;
   pageRotations: QuarterTurn[];
   fields: FieldInfo[];
@@ -65,6 +66,12 @@ export type Overlay =
       rect: PdfRect;
       rotation: QuarterTurn;
       signatureId: string;
+    }
+  | {
+      id: string;
+      kind: 'redact';
+      rect: PdfRect;
+      rotation: QuarterTurn;
     };
 
 export interface PageRef {
@@ -103,10 +110,23 @@ export interface DocState {
   signatures: Record<string, SignatureAsset>;
 }
 
+export interface PdfEncryptionPermissions {
+  printing?: 'highResolution' | 'lowResolution' | false;
+  copying?: boolean;
+  modifying?: boolean;
+}
+
+export interface PdfEncryptionOptions {
+  userPassword?: string;
+  ownerPassword?: string;
+  permissions?: PdfEncryptionPermissions;
+}
+
 export interface ExportOptions {
   keepFillable: boolean;
   stripMetadata: boolean;
   pageKeys?: string[]; // optional subset for split/extract
+  encryption?: PdfEncryptionOptions;
 }
 
 export type ToolMode =
@@ -115,7 +135,8 @@ export type ToolMode =
   | 'check'
   | 'cross'
   | 'dot'
-  | 'signature';
+  | 'signature'
+  | 'redact';
 
 export function asSourceId(id: string): SourceId {
   return id as SourceId;
@@ -130,11 +151,50 @@ export function createEmptyDocState(): DocState {
   };
 }
 
+export function countRedactions(
+  state: DocState,
+  pageKeys?: Iterable<string>,
+): { redactionCount: number; redactedPageIndices: number[] } {
+  const keySet = pageKeys ? new Set(pageKeys) : null;
+  const targetPages = keySet ? state.pages.filter((p) => keySet.has(p.key)) : state.pages;
+  let redactionCount = 0;
+  const redactedPageIndices: number[] = [];
+
+  for (let i = 0; i < targetPages.length; i++) {
+    let pageRedactions = 0;
+    for (const overlay of targetPages[i].overlays) {
+      if (overlay.kind === 'redact') pageRedactions++;
+    }
+    if (pageRedactions > 0) {
+      redactionCount += pageRedactions;
+      redactedPageIndices.push(i);
+    }
+  }
+
+  return { redactionCount, redactedPageIndices };
+}
+
+export function hasPasswordProtectedSource(
+  state: DocState,
+  pageKeys?: Iterable<string>,
+): boolean {
+  const keySet = pageKeys ? new Set(pageKeys) : null;
+  const targetPages = keySet ? state.pages.filter((p) => keySet.has(p.key)) : state.pages;
+  for (const page of targetPages) {
+    const src = state.sources[page.sourceId];
+    if (src?.wasPasswordProtected) return true;
+  }
+  return false;
+}
+
 export function canKeepFillable(state: DocState, pageKeys?: string[]): boolean {
   const targetPages = pageKeys
     ? state.pages.filter((p) => pageKeys.includes(p.key))
     : state.pages;
   if (targetPages.length === 0) return false;
+  if (targetPages.some((p) => p.overlays.some((o) => o.kind === 'redact'))) {
+    return false;
+  }
   const uniqueSources = new Set(targetPages.map((p) => p.sourceId));
   if (uniqueSources.size !== 1) return false;
   const src = state.sources[targetPages[0].sourceId];

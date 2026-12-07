@@ -67,9 +67,9 @@ export const Modal: React.FC<ModalProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 6, scale: 0.985 }}
             transition={SPRING_SNAP}
-            className={`w-full ${maxWidthClass} rounded-[8px] border border-[var(--rule-strong)] bg-[var(--paper-raised)] shadow-[0_24px_64px_oklch(13%_0_0_/_0.18)] outline-none`}
+            className={`flex max-h-[calc(100dvh-2rem)] w-full ${maxWidthClass} flex-col rounded-[8px] border border-[var(--rule-strong)] bg-[var(--paper-raised)] shadow-[0_24px_64px_oklch(13%_0_0_/_0.18)] outline-none`}
           >
-            <div className="flex items-start justify-between gap-4 border-b border-[var(--rule)] px-5 py-4">
+            <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[var(--rule)] px-5 py-4">
               <div>
                 <h2
                   id={titleId}
@@ -91,10 +91,10 @@ export const Modal: React.FC<ModalProps> = ({
               </button>
             </div>
 
-            <div>{children}</div>
+            <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
 
             {footer && (
-              <div className="flex items-center justify-end gap-2 border-t border-[var(--rule)] bg-[var(--paper)]/60 px-5 py-3.5 rounded-b-[8px]">
+              <div className="flex shrink-0 items-center justify-end gap-2 rounded-b-[8px] border-t border-[var(--rule)] bg-[var(--paper)]/60 px-5 py-3.5">
                 {footer}
               </div>
             )}

@@ -3,11 +3,13 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   Check,
   Circle,
+  EyeOff,
   FolderX,
   Moon,
   MousePointer2,
   PenTool,
   Redo2,
+  Search,
   Sun,
   Type,
   Undo2,
@@ -43,6 +45,8 @@ interface ToolbarProps {
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
   onOpenCommandMenu: () => void;
+  searchOpen?: boolean;
+  onOpenSearch: () => void;
 }
 
 export const Toolbar: React.FC<ToolbarProps> = ({
@@ -64,6 +68,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   theme,
   onToggleTheme,
   onOpenCommandMenu,
+  searchOpen = false,
+  onOpenSearch,
 }) => {
   const [showPrivacy, setShowPrivacy] = useState(false);
   const privacyRef = useRef<HTMLDivElement>(null);
@@ -100,6 +106,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     { id: 'cross', label: 'Cross', icon: <X className="size-3.5" aria-hidden="true" /> },
     { id: 'dot', label: 'Dot', icon: <Circle className="size-3 fill-current" aria-hidden="true" /> },
     { id: 'signature', label: 'Sign', icon: <PenTool className="size-3.5" aria-hidden="true" /> },
+    { id: 'redact', label: 'Redact', icon: <EyeOff className="size-3.5" aria-hidden="true" /> },
   ];
 
   return (
@@ -183,7 +190,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 {active && (
                   <span
                     aria-hidden="true"
-                    className="size-1.5 rounded-full bg-[var(--cobalt-ink)]"
+                    className={`size-1.5 rounded-full ${
+                      t.id === 'redact' ? 'bg-[var(--vermilion)]' : 'bg-[var(--cobalt-ink)]'
+                    }`}
                   />
                 )}
                 {t.icon}
@@ -242,6 +251,21 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             <ZoomIn className="size-3.5" aria-hidden="true" />
           </button>
         </div>
+
+        <button
+          type="button"
+          onClick={onOpenSearch}
+          aria-pressed={searchOpen}
+          aria-label="Find in document"
+          title="Find in document (Ctrl+F)"
+          className={`flex size-7 cursor-pointer items-center justify-center rounded-md transition ${
+            searchOpen
+              ? 'bg-[var(--cobalt-tint)] text-[var(--cobalt-ink)]'
+              : 'text-[var(--text-muted)] hover:bg-[var(--paper-well)] hover:text-[var(--ink)]'
+          }`}
+        >
+          <Search className="size-3.5" aria-hidden="true" />
+        </button>
 
         <button
           type="button"

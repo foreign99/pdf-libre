@@ -42,3 +42,4 @@ export async function openPdfForRender(
 }
 
 export const RENDER_ANNOTATION_MODE = pdfjs.AnnotationMode.ENABLE;
+export const PdfTextLayer = pdfjs.TextLayer;

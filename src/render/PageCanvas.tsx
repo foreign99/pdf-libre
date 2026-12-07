@@ -10,7 +10,8 @@ import type {
   ToolMode,
 } from '../state/doc-state';
 import { normalizeQuarterTurn } from '../geometry';
-import { RENDER_ANNOTATION_MODE } from './pdfjs';
+import { PdfTextLayer, RENDER_ANNOTATION_MODE } from './pdfjs';
+import { computeSegmentViewportRect, type SearchMatch } from './pdf-search';
 import { FieldInputs } from './FieldInputs';
 import { OverlayLayer } from './OverlayLayer';
 
@@ -23,6 +24,8 @@ interface PageCanvasProps {
   fieldValues: Record<string, FieldValue>;
   signatures: Record<string, SignatureAsset>;
   pngUrls?: Record<string, string>;
+  searchMatches?: SearchMatch[];
+  activeSearchMatchId?: string | null;
   scale: number;
   activeTool: ToolMode;
   activeSignatureId: string | null;
@@ -46,6 +49,8 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   fieldValues,
   signatures,
   pngUrls,
+  searchMatches,
+  activeSearchMatchId,
   scale,
   activeTool,
   activeSignatureId,
@@ -60,6 +65,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   onNeedSignature,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const textLayerRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState<PageViewport | null>(null);
 
   const totalRotation = normalizeQuarterTurn(sourceRotation + pageRef.extraRotation);
@@ -68,6 +74,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     if (!pdfDoc) return;
     let cancelled = false;
     let renderTask: { cancel: () => void; promise: Promise<void> } | null = null;
+    let textLayer: InstanceType<typeof PdfTextLayer> | null = null;
 
     (async () => {
       try {
@@ -96,6 +103,22 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
           annotationMode: RENDER_ANNOTATION_MODE,
         });
         await renderTask.promise;
+        if (cancelled) return;
+
+        // Mount pdf.js TextLayer so users can select and copy text natively in Fill/Select mode.
+        const textContainer = textLayerRef.current;
+        if (textContainer) {
+          textContainer.replaceChildren();
+          textContainer.style.setProperty('--total-scale-factor', String(vp.scale));
+          const textContent = await page.getTextContent();
+          if (cancelled) return;
+          textLayer = new PdfTextLayer({
+            textContentSource: textContent,
+            container: textContainer,
+            viewport: vp,
+          });
+          await textLayer.render();
+        }
       } catch (err) {
         if (
           err instanceof Error &&
@@ -109,6 +132,8 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     return () => {
       cancelled = true;
       renderTask?.cancel();
+      textLayer?.cancel();
+      textLayerRef.current?.replaceChildren();
     };
   }, [pdfDoc, pageRef.sourcePageIndex, scale, totalRotation]);
 
@@ -126,6 +151,43 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
         }}
       >
         <canvas ref={canvasRef} className="block" />
+        {viewport && searchMatches && searchMatches.length > 0 && (
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[5]">
+            {searchMatches.map((match) => {
+              const isActive = match.id === activeSearchMatchId;
+              return match.segments.map((seg, segIdx) => {
+                const rect = computeSegmentViewportRect(seg, viewport);
+                if (!rect) return null;
+                return (
+                  <div
+                    key={`${match.id}:${segIdx}`}
+                    data-active-search-match={isActive && segIdx === 0 ? 'true' : undefined}
+                    style={{
+                      position: 'absolute',
+                      left: rect.left,
+                      top: rect.top,
+                      width: rect.width,
+                      height: rect.height,
+                    }}
+                    className={
+                      isActive
+                        ? 'rounded-[2px] bg-[var(--cobalt)]/30 ring-2 ring-[var(--cobalt)]'
+                        : 'rounded-[2px] bg-amber-300/55'
+                    }
+                  />
+                );
+              });
+            })}
+          </div>
+        )}
+        <div
+          ref={textLayerRef}
+          className="textLayer z-10"
+          style={{
+            pointerEvents: activeTool === 'select' ? 'auto' : 'none',
+            userSelect: activeTool === 'select' ? 'text' : 'none',
+          }}
+        />
         {viewport && (
           <>
             <FieldInputs

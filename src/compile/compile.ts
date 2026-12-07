@@ -18,11 +18,13 @@ import {
 import fontkit from '@cantoo/fontkit';
 import {
   canKeepFillable,
+  countRedactions,
   type DocState,
   type ExportOptions,
   type FieldValue,
   type Overlay,
   type PageRef,
+  type PdfEncryptionOptions,
   type SignatureAsset,
   type SourceId,
 } from '../state/doc-state';
@@ -161,7 +163,13 @@ async function drawOverlaysOnPage(
   signatureFont: PDFFont,
   embeddedPngCache: Map<string, Awaited<ReturnType<PDFDocument['embedPng']>>>,
 ): Promise<void> {
-  for (const overlay of overlays) {
+  // Draw non-redaction overlays first so redaction masks always burn cleanly on top.
+  const orderedOverlays = [
+    ...overlays.filter((o) => o.kind !== 'redact'),
+    ...overlays.filter((o) => o.kind === 'redact'),
+  ];
+
+  for (const overlay of orderedOverlays) {
     if (overlay.kind === 'text') {
       if (!overlay.text) continue;
       const lines = overlay.text.split(/\r?\n/);
@@ -248,6 +256,16 @@ async function drawOverlaysOnPage(
           rotate: degrees(overlay.rotation),
         });
       }
+    } else if (overlay.kind === 'redact') {
+      page.drawRectangle({
+        x: overlay.rect.x,
+        y: overlay.rect.y,
+        width: overlay.rect.w,
+        height: overlay.rect.h,
+        color: rgb(0, 0, 0),
+        opacity: 1,
+        rotate: degrees(overlay.rotation),
+      });
     }
   }
 }
@@ -310,6 +328,43 @@ export function stripDocMetadata(doc: PDFDocument): void {
   }
 }
 
+function generateRandomOwnerPassword(): string {
+  const buf = new Uint8Array(32);
+  crypto.getRandomValues(buf);
+  return Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function applyPdfEncryption(
+  doc: PDFDocument,
+  encryption?: PdfEncryptionOptions,
+): void {
+  if (!encryption) return;
+  const userPassword = encryption.userPassword ?? '';
+  const rawOwner = encryption.ownerPassword ?? '';
+  if (!userPassword && !rawOwner) return;
+
+  const ownerPassword = rawOwner || generateRandomOwnerPassword();
+  const perms = encryption.permissions;
+  const printing = perms?.printing ?? 'highResolution';
+  const copying = perms?.copying ?? true;
+  const modifying = perms?.modifying ?? false;
+
+  doc.encrypt({
+    userPassword,
+    ownerPassword,
+    algorithm: 'AES-256',
+    permissions: {
+      printing,
+      copying,
+      modifying,
+      annotating: modifying,
+      fillingForms: modifying,
+      documentAssembly: modifying,
+      contentAccessibility: true,
+    },
+  });
+}
+
 export async function compileDocument(
   state: DocState,
   opts: ExportOptions,
@@ -323,10 +378,13 @@ export async function compileDocument(
     throw new Error('No pages selected for export.');
   }
 
+  const hasRedactions = countRedactions(state, opts.pageKeys).redactionCount > 0;
+  const effectiveStripMetadata = opts.stripMetadata || hasRedactions;
+
   // Only allow in-place fillable save when exporting all pages of one source in original order
-  // so deleted/excluded pages' indirect streams and AcroForm fields can never leak.
+  // and no redactions exist, so deleted/redacted indirect streams and AcroForm fields can never leak.
   const effectiveKeepFillable =
-    opts.keepFillable && canKeepFillable(state, opts.pageKeys);
+    !hasRedactions && opts.keepFillable && canKeepFillable(state, opts.pageKeys);
 
   if (effectiveKeepFillable) {
     const sourceId = targetPages[0].sourceId;
@@ -366,7 +424,8 @@ export async function compileDocument(
       );
     }
 
-    if (opts.stripMetadata) stripDocMetadata(doc);
+    if (effectiveStripMetadata) stripDocMetadata(doc);
+    applyPdfEncryption(doc, opts.encryption);
     return doc.save({ useObjectStreams: true });
   }
 
@@ -425,9 +484,11 @@ export async function compileDocument(
     );
   }
 
-  if (opts.stripMetadata) {
+  if (effectiveStripMetadata) {
     stripDocMetadata(outDoc);
   }
+
+  applyPdfEncryption(outDoc, opts.encryption);
 
   return outDoc.save({ useObjectStreams: true });
 }

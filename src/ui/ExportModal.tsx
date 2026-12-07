@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useState } from 'react';
 import { motion } from 'motion/react';
-import type { DocState } from '../state/doc-state';
+import { Eye, EyeOff, Lock, LockOpen, ShieldAlert } from 'lucide-react';
+import type { DocState, PdfEncryptionOptions } from '../state/doc-state';
 import {
   COMPRESSION_STOPS,
   deriveExportPlan,
@@ -15,12 +16,18 @@ import { MorphExportIcon, SPRING_SNAP } from './motion';
 
 export type { ExportRequest } from '../export/export-pipeline';
 
+export interface ExportInitialMode {
+  format: ExportFormat;
+  compression?: CompressionPreset;
+  protect?: boolean;
+}
+
 interface ExportModalProps {
   open: boolean;
   docState: DocState;
   defaultFilename: string;
   selectedPageKeys: Set<string>;
-  initialMode?: { format: ExportFormat; compression?: CompressionPreset };
+  initialMode?: ExportInitialMode;
   exporting: boolean;
   error: string | null;
   onClose: () => void;
@@ -53,6 +60,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const filenameId = useId();
   const sliderId = useId();
   const scopeName = useId();
+  const passwordId = useId();
+  const confirmPasswordId = useId();
   const [filename, setFilename] = useState(defaultFilename);
   const [format, setFormat] = useState<ExportFormat>('pdf');
   const [compression, setCompression] = useState<CompressionPreset>('standard');
@@ -60,6 +69,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [onlySelected, setOnlySelected] = useState(false);
   const [flattenForms, setFlattenForms] = useState(true);
   const [stripMetadata, setStripMetadata] = useState(true);
+  const [protectEnabled, setProtectEnabled] = useState(false);
+  const [userPassword, setUserPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [allowPrinting, setAllowPrinting] = useState(true);
+  const [allowCopying, setAllowCopying] = useState(true);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -67,12 +83,36 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       setOnlySelected(selectedPageKeys.size > 0);
       setFormat(initialMode?.format ?? 'pdf');
       setCompression(initialMode?.compression ?? 'standard');
+      setProtectEnabled(Boolean(initialMode?.protect));
+      setUserPassword('');
+      setConfirmPassword('');
+      setShowPassword(false);
+      setAllowPrinting(true);
+      setAllowCopying(true);
+      setPasswordError(null);
+    } else {
+      // Scrub password strings from React state immediately when modal closes.
+      setUserPassword('');
+      setConfirmPassword('');
+      setPasswordError(null);
     }
   }, [open, defaultFilename, selectedPageKeys.size, initialMode]);
 
   const pageKeys =
     onlySelected && selectedPageKeys.size > 0
       ? docState.pages.filter((p) => selectedPageKeys.has(p.key)).map((p) => p.key)
+      : undefined;
+
+  const encryption: PdfEncryptionOptions | undefined =
+    format === 'pdf' && protectEnabled && userPassword.length > 0
+      ? {
+          userPassword,
+          permissions: {
+            printing: allowPrinting ? 'highResolution' : false,
+            copying: allowCopying,
+            modifying: false,
+          },
+        }
       : undefined;
 
   const draftRequest: ExportRequest =
@@ -85,6 +125,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             keepFillable: !flattenForms,
             stripMetadata,
             pageKeys,
+            encryption,
           },
         }
       : {
@@ -98,6 +139,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const exportPageCount = plan.pageCount;
   const singleSourceEligible = plan.canKeepFillable;
   const effectiveFlatten = !plan.effectiveKeepFillable;
+  const effectiveStripMetadata = plan.effectiveStripMetadata;
+  const hasRedactions = plan.redactionCount > 0;
 
   const stopIndex = Math.max(
     0,
@@ -114,7 +157,15 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               ? 'Flattened'
               : 'Fillable'
             : activeStop.label,
-          stripMetadata ? 'Metadata stripped' : 'Metadata kept',
+          hasRedactions
+            ? `${plan.redactionCount} ${plan.redactionCount === 1 ? 'redaction' : 'redactions'}`
+            : null,
+          effectiveStripMetadata ? 'Metadata stripped' : 'Metadata kept',
+          protectEnabled
+            ? 'AES-256 protected'
+            : plan.unlockingEncryptedSource
+              ? 'Password removed'
+              : null,
           plan.baselineBytes > 0 ? `Source ${formatByteSize(plan.baselineBytes)}` : null,
         ].filter(Boolean)
       : [
@@ -126,10 +177,15 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
   const downloadLabel = (() => {
     if (exporting) {
-      if (format === 'pdf') return compression === 'standard' ? 'Compiling…' : 'Compressing…';
+      if (format === 'pdf') {
+        if (hasRedactions) return 'Redacting…';
+        return compression === 'standard' ? 'Compiling…' : 'Compressing…';
+      }
       return 'Rendering…';
     }
-    if (format === 'pdf') return 'Download PDF';
+    if (format === 'pdf') {
+      return protectEnabled ? 'Download Protected PDF' : 'Download PDF';
+    }
     const ext = format === 'png' ? 'PNG' : 'JPG';
     return exportPageCount === 1
       ? `Download ${ext}`
@@ -137,26 +193,18 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   })();
 
   const handleSubmit = () => {
-    if (format === 'pdf') {
-      onExport({
-        format: 'pdf',
-        filename: plan.filename,
-        compression,
-        opts: {
-          keepFillable: plan.effectiveKeepFillable,
-          stripMetadata,
-          pageKeys,
-        },
-      });
-      return;
+    if (format === 'pdf' && protectEnabled) {
+      if (userPassword.length === 0) {
+        setPasswordError('Enter a password or turn off Password protection.');
+        return;
+      }
+      if (userPassword !== confirmPassword) {
+        setPasswordError('Passwords do not match.');
+        return;
+      }
     }
-
-    onExport({
-      format,
-      filename: plan.baseName,
-      dpi: imageDpi,
-      pageKeys,
-    });
+    setPasswordError(null);
+    onExport(draftRequest);
   };
 
   const footer = (
@@ -331,19 +379,143 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  aria-pressed={stripMetadata}
+                  disabled={hasRedactions}
+                  aria-pressed={effectiveStripMetadata}
                   onClick={() => setStripMetadata((v) => !v)}
-                  className="safeguard-btn flex-1 cursor-pointer px-2.5 py-1.5 text-xs font-medium"
+                  className="safeguard-btn flex-1 cursor-pointer px-2.5 py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-75"
                 >
                   Strip metadata
                 </button>
               </div>
-              {!singleSourceEligible && (
+              {hasRedactions ? (
+                <div className="flex items-start gap-2 rounded-md border border-[var(--vermilion)]/25 bg-[var(--vermilion)]/6 px-3 py-2 text-xs text-[var(--ink)]">
+                  <ShieldAlert
+                    className="mt-0.5 size-3.5 shrink-0 text-[var(--vermilion)]"
+                    aria-hidden="true"
+                  />
+                  <span className="leading-relaxed">
+                    <strong>Permanent redaction active:</strong> {plan.redactedPageIndices.length}{' '}
+                    redacted {plan.redactedPageIndices.length === 1 ? 'page' : 'pages'} will be
+                    burned to 220 DPI raster and all metadata purged so hidden text is irreversibly
+                    destroyed. Other pages stay crisp vector.
+                  </span>
+                </div>
+              ) : !singleSourceEligible ? (
                 <p className="text-xs text-[var(--text-muted)]">
                   {compression !== 'standard'
                     ? 'Compressed presets automatically flatten form fields into raster pages.'
                     : 'Merging, deleting, or reordering pages requires flattening so removed data is purged.'}
                 </p>
+              ) : null}
+            </div>
+
+            {/* Password Protection (AES-256) & Unlock Status */}
+            <div className="space-y-2.5 rounded-lg border border-[var(--rule)] bg-[var(--paper)] p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[var(--ink)]">
+                  <input
+                    type="checkbox"
+                    checked={protectEnabled}
+                    onChange={(e) => {
+                      setProtectEnabled(e.target.checked);
+                      setPasswordError(null);
+                    }}
+                    className="accent-[var(--cobalt)]"
+                  />
+                  <Lock className="size-3.5 text-[var(--cobalt-ink)]" aria-hidden="true" />
+                  <span>Password protect PDF</span>
+                </label>
+                <span className="rounded bg-[var(--paper-well)] px-1.5 py-0.5 font-mono-ui text-[10px] font-medium text-[var(--text-muted)]">
+                  AES-256
+                </span>
+              </div>
+
+              {plan.unlockingEncryptedSource && (
+                <div className="flex items-center gap-1.5 rounded-md bg-[var(--forest-tint)] px-2.5 py-1.5 text-xs text-[var(--forest)]">
+                  <LockOpen className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>Unlocked — open password will be removed on export.</span>
+                </div>
+              )}
+
+              {protectEnabled && (
+                <div className="space-y-2.5 pt-1">
+                  <div>
+                    <label
+                      htmlFor={passwordId}
+                      className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]"
+                    >
+                      Open password
+                    </label>
+                    <div className="relative">
+                      <input
+                        id={passwordId}
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        value={userPassword}
+                        onChange={(e) => {
+                          setUserPassword(e.target.value);
+                          setPasswordError(null);
+                        }}
+                        placeholder="Enter password to encrypt…"
+                        className="w-full rounded-md border border-[var(--rule-strong)] bg-[var(--paper-raised)] py-1.5 pl-3 pr-9 text-xs text-[var(--ink)]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-1.5 top-1/2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-[var(--text-muted)] hover:text-[var(--ink)]"
+                      >
+                        {showPassword ? (
+                          <EyeOff className="size-3.5" aria-hidden="true" />
+                        ) : (
+                          <Eye className="size-3.5" aria-hidden="true" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor={confirmPasswordId}
+                      className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]"
+                    >
+                      Confirm password
+                    </label>
+                    <input
+                      id={confirmPasswordId}
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      value={confirmPassword}
+                      onChange={(e) => {
+                        setConfirmPassword(e.target.value);
+                        setPasswordError(null);
+                      }}
+                      placeholder="Re-enter password…"
+                      className="w-full rounded-md border border-[var(--rule-strong)] bg-[var(--paper-raised)] px-3 py-1.5 text-xs text-[var(--ink)]"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap gap-x-4 gap-y-1.5 pt-0.5 text-xs text-[var(--text-muted)]">
+                    <label className="flex cursor-pointer items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={allowPrinting}
+                        onChange={(e) => setAllowPrinting(e.target.checked)}
+                        className="accent-[var(--cobalt)]"
+                      />
+                      Allow printing
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={allowCopying}
+                        onChange={(e) => setAllowCopying(e.target.checked)}
+                        className="accent-[var(--cobalt)]"
+                      />
+                      Allow copying text
+                    </label>
+                  </div>
+                </div>
               )}
             </div>
           </>
@@ -384,12 +556,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           {summaryParts.join(', ')}
         </div>
 
-        {error && (
+        {(passwordError || error) && (
           <div
             role="alert"
             className="rounded-md border border-[var(--vermilion)]/30 bg-[var(--vermilion)]/8 px-3 py-2 text-xs text-[var(--vermilion)]"
           >
-            {error}
+            {passwordError || error}
           </div>
         )}
       </div>
