@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   asSourceId,
   type QuarterTurn,
@@ -651,5 +651,116 @@ describe('isValidSignatureAsset', () => {
     expect(isValidSignatureAsset({ ...makePngSig('sig_nan'), height: Number.NaN })).toBe(false);
     expect(isValidSignatureAsset({ ...makeTextSig('sig_inf'), createdAt: Infinity })).toBe(false);
     expect(isValidSignatureAsset({ ...makeTextSig('sig_bad_kind'), kind: 'svg' })).toBe(false);
+  });
+});
+
+const MB = 1024 * 1024;
+
+interface FakeBigFile {
+  file: File;
+  arrayBuffer: ReturnType<typeof vi.fn<() => Promise<ArrayBuffer>>>;
+}
+
+/** File-like object that reports a size without allocating it; counts byte reads. */
+function makeSizedFile(name: string, sizeBytes: number, type = 'application/pdf'): FakeBigFile {
+  const arrayBuffer = vi.fn(async () => new Uint8Array([37, 80, 68, 70]).buffer);
+  const file = { name, type, size: sizeBytes, arrayBuffer } as unknown as File;
+  return { file, arrayBuffer };
+}
+
+function makeLimitSession(engine = makeMockEngine()) {
+  return createDocumentSession<FakeProxy>({
+    engine,
+    openRenderProxy: vi.fn(async () => makeFakeProxy('p')),
+    signatureVault: makeInMemoryVault().vault,
+  });
+}
+
+describe('DocumentSession file size ceiling', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('rejects an over-limit file without reading its bytes', async () => {
+    const engine = makeMockEngine();
+    const session = makeLimitSession(engine);
+    const big = makeSizedFile('huge.pdf', 501 * MB);
+
+    const result = await session.ingestFiles([big.file]);
+
+    expect(big.arrayBuffer).not.toHaveBeenCalled();
+    expect(engine.inspectPdf).not.toHaveBeenCalled();
+    expect(result.loadedCount).toBe(0);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toContain('huge.pdf');
+    expect(result.errors[0]).toContain('500 MB');
+    expect(session.getSnapshot().loadError).toContain('huge.pdf');
+    expect(session.getSnapshot().docState.pages).toHaveLength(0);
+  });
+
+  it('still loads a file under the limit', async () => {
+    const session = makeLimitSession();
+    const ok = makeSizedFile('fine.pdf', 120 * MB);
+
+    const result = await session.ingestFiles([ok.file]);
+
+    expect(ok.arrayBuffer).toHaveBeenCalledTimes(1);
+    expect(result.loadedCount).toBe(1);
+    expect(result.errors).toEqual([]);
+    expect(session.getSnapshot().docState.pages).toHaveLength(1);
+    expect(session.getSnapshot().warningBanner).toBeNull();
+  });
+
+  it('applies the limit to the running total of one drop', async () => {
+    const session = makeLimitSession();
+    const first = makeSizedFile('a.pdf', 300 * MB);
+    const second = makeSizedFile('b.pdf', 300 * MB);
+
+    const result = await session.ingestFiles([first.file, second.file]);
+
+    expect(first.arrayBuffer).toHaveBeenCalledTimes(1);
+    expect(second.arrayBuffer).not.toHaveBeenCalled();
+    expect(result.loadedCount).toBe(1);
+    expect(result.errors[0]).toContain('b.pdf');
+    expect(result.errors[0]).toContain('total limit');
+  });
+
+  it('counts already-open sources toward the total', async () => {
+    vi.stubGlobal('navigator', { deviceMemory: 4 });
+    const heavySource = { ...makeSource('open.pdf', 1), bytes: new Uint8Array(120 * MB) };
+    const engine = makeMockEngine({
+      inspectPdf: vi.fn(async (): Promise<InspectResult> => ({ ok: true, source: heavySource })),
+    });
+    const session = makeLimitSession(engine);
+
+    expect((await session.ingestFiles([makeSizedFile('open.pdf', 10 * MB).file])).loadedCount).toBe(1);
+    const next = makeSizedFile('more.pdf', 100 * MB);
+    const result = await session.ingestFiles([next.file]);
+
+    expect(next.arrayBuffer).not.toHaveBeenCalled();
+    expect(result.loadedCount).toBe(0);
+    expect(result.errors[0]).toContain('total limit');
+  });
+
+  it('lowers the limit to 200 MB when deviceMemory is 4 GB or less', async () => {
+    vi.stubGlobal('navigator', { deviceMemory: 4 });
+    const session = makeLimitSession();
+    const big = makeSizedFile('mid.pdf', 250 * MB);
+
+    const result = await session.ingestFiles([big.file]);
+
+    expect(big.arrayBuffer).not.toHaveBeenCalled();
+    expect(result.errors[0]).toContain('200 MB');
+  });
+
+  it('keeps the 500 MB limit when deviceMemory is above 4 GB', async () => {
+    vi.stubGlobal('navigator', { deviceMemory: 8 });
+    const session = makeLimitSession();
+    const mid = makeSizedFile('mid.pdf', 250 * MB);
+
+    const result = await session.ingestFiles([mid.file]);
+
+    expect(mid.arrayBuffer).toHaveBeenCalledTimes(1);
+    expect(result.loadedCount).toBe(1);
   });
 });
