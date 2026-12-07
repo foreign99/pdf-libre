@@ -10,6 +10,8 @@ interface ModalProps {
   subtitle?: string;
   titleId: string;
   maxWidthClass?: string;
+  /** `sheet` anchors the panel to the bottom edge, full width (phones). */
+  presentation?: 'dialog' | 'sheet';
   initialFocusRef?: React.RefObject<HTMLElement | null>;
   onClose: () => void;
   children: React.ReactNode;
@@ -28,12 +30,14 @@ export const Modal: React.FC<ModalProps> = ({
   subtitle,
   titleId,
   maxWidthClass = 'max-w-md',
+  presentation = 'dialog',
   initialFocusRef,
   onClose,
   children,
   footer,
 }) => {
   const panelRef = useRef<HTMLDivElement>(null);
+  const sheet = presentation === 'sheet';
 
   useDialogScope({
     open,
@@ -51,7 +55,9 @@ export const Modal: React.FC<ModalProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={SPRING_FAST}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[oklch(13%_0_0_/_0.38)] p-4 backdrop-blur-[2px]"
+          className={`fixed inset-0 z-50 flex bg-[oklch(13%_0_0_/_0.38)] backdrop-blur-[2px] ${
+            sheet ? 'items-end justify-center' : 'items-center justify-center p-4'
+          }`}
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
@@ -63,11 +69,15 @@ export const Modal: React.FC<ModalProps> = ({
             aria-modal="true"
             aria-labelledby={titleId}
             tabIndex={-1}
-            initial={{ opacity: 0, y: 8, scale: 0.985 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 6, scale: 0.985 }}
+            initial={sheet ? { opacity: 0, y: 48 } : { opacity: 0, y: 8, scale: 0.985 }}
+            animate={sheet ? { opacity: 1, y: 0 } : { opacity: 1, y: 0, scale: 1 }}
+            exit={sheet ? { opacity: 0, y: 48 } : { opacity: 0, y: 6, scale: 0.985 }}
             transition={SPRING_SNAP}
-            className={`flex max-h-[calc(100dvh-2rem)] w-full ${maxWidthClass} flex-col rounded-[8px] border border-[var(--rule-strong)] bg-[var(--paper-raised)] shadow-[0_24px_64px_oklch(13%_0_0_/_0.18)] outline-none`}
+            className={
+              sheet
+                ? 'flex max-h-[85dvh] w-full flex-col rounded-t-[12px] border border-b-0 border-[var(--rule-strong)] bg-[var(--paper-raised)] pb-[env(safe-area-inset-bottom)] shadow-[0_-12px_40px_oklch(13%_0_0_/_0.18)] outline-none'
+                : `flex max-h-[calc(100dvh-2rem)] w-full ${maxWidthClass} flex-col rounded-[8px] border border-[var(--rule-strong)] bg-[var(--paper-raised)] shadow-[0_24px_64px_oklch(13%_0_0_/_0.18)] outline-none`
+            }
           >
             <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[var(--rule)] px-5 py-4">
               <div>
@@ -85,7 +95,9 @@ export const Modal: React.FC<ModalProps> = ({
                 type="button"
                 aria-label="Close dialog"
                 onClick={onClose}
-                className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[4px] text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)]"
+                className={`flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[4px] text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)] ${
+                  sheet ? '[@media(pointer:coarse)]:size-10' : ''
+                }`}
               >
                 <X className="h-4 w-4" />
               </button>
