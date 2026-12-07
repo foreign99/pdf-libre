@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
@@ -24,6 +27,33 @@ function escapeXml(str: string): string {
     .replace(/'/g, '&apos;');
 }
 
+const CSP_DIRECTIVES = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' blob: data:",
+  "font-src 'self'",
+  "worker-src 'self'",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+];
+
+// frame-ancestors is ignored in meta tags, so it only goes in the header file.
+const META_CSP = CSP_DIRECTIVES.join('; ');
+const HEADER_CSP = [...CSP_DIRECTIVES, "frame-ancestors 'none'"].join('; ');
+
+const SECURITY_HEADERS = [
+  ['Content-Security-Policy', HEADER_CSP],
+  ['Referrer-Policy', 'no-referrer'],
+  ['X-Content-Type-Options', 'nosniff'],
+  ['Permissions-Policy', 'camera=(), microphone=(), geolocation=()'],
+  ['Strict-Transport-Security', 'max-age=31536000; includeSubDomains'],
+  ['Cross-Origin-Opener-Policy', 'same-origin'],
+  ['Cross-Origin-Resource-Policy', 'same-origin'],
+];
+
 const prodMetaCsp: Plugin = {
   name: 'prod-meta-csp',
   apply: 'build',
@@ -31,15 +61,71 @@ const prodMetaCsp: Plugin = {
     return [
       {
         tag: 'meta',
-        attrs: {
-          'http-equiv': 'Content-Security-Policy',
-          content:
-            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'",
-        },
+        attrs: { 'http-equiv': 'Content-Security-Policy', content: META_CSP },
         injectTo: 'head-prepend',
       },
     ];
   },
+};
+
+const securityHeadersPlugin: Plugin = {
+  name: 'security-headers',
+  apply: 'build',
+  generateBundle() {
+    const body = SECURITY_HEADERS.map(([name, value]) => `  ${name}: ${value}`).join('\n');
+    this.emitFile({ type: 'asset', fileName: '_headers', source: `/*\n${body}\n` });
+  },
+};
+
+const BUILD_ID_TOKEN = '__BUILD_ID__';
+
+function readPackageVersion(path: string): string {
+  return (JSON.parse(readFileSync(resolve(path), 'utf-8')) as { version: string }).version;
+}
+
+function computeBuildId(fileNames: string[]): string {
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        [...fileNames].sort(),
+        readPackageVersion('node_modules/pdfjs-dist/package.json'),
+        readPackageVersion('package.json'),
+      ]),
+    )
+    .digest('hex')
+    .slice(0, 12);
+}
+
+const serviceWorkerVersion = (): Plugin => {
+  let outDir = 'dist';
+  let emittedFiles: string[] = [];
+  return {
+    name: 'service-worker-version',
+    apply: 'build',
+    configResolved(config) {
+      outDir = config.build.outDir;
+    },
+    generateBundle(_options, bundle) {
+      emittedFiles = Object.keys(bundle);
+    },
+    closeBundle() {
+      const swPath = resolve(outDir, 'sw.js');
+      let source: string;
+      try {
+        source = readFileSync(swPath, 'utf-8');
+      } catch {
+        throw new Error(`service-worker-version: ${swPath} not found; cannot stamp cache name`);
+      }
+      if (!source.includes(BUILD_ID_TOKEN)) {
+        throw new Error(`service-worker-version: ${BUILD_ID_TOKEN} placeholder missing in sw.js`);
+      }
+      const stamped = source.replaceAll(BUILD_ID_TOKEN, computeBuildId(emittedFiles));
+      if (stamped.includes(BUILD_ID_TOKEN)) {
+        throw new Error(`service-worker-version: ${BUILD_ID_TOKEN} left unreplaced in sw.js`);
+      }
+      writeFileSync(swPath, stamped);
+    },
+  };
 };
 
 const seoMetadataPlugin: Plugin = {
@@ -116,7 +202,14 @@ const seoMetadataPlugin: Plugin = {
 };
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), prodMetaCsp, seoMetadataPlugin],
+  plugins: [
+    react(),
+    tailwindcss(),
+    prodMetaCsp,
+    securityHeadersPlugin,
+    seoMetadataPlugin,
+    serviceWorkerVersion(),
+  ],
   worker: {
     format: 'es',
   },

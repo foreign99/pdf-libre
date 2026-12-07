@@ -23,16 +23,28 @@ A fast, open-source, **100% in-browser** PDF workbench for filling forms, signin
 ## Privacy & Security Architecture
 
 - **Runs in your browser tab:** Zero backend, zero accounts, and zero file uploads—PDF parsing, encryption, and compilation run inside a dedicated Web Worker (`@cantoo/pdf-lib` and `@cantoo/fontkit` never enter the main-thread bundle).
-- **Strict Content Security Policy:** Ships with `public/_headers` (`connect-src 'self'`, `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'none'`, and `form-action 'none'`).
+- **Strict Content Security Policy:** Emitted as `dist/_headers` at build time from the same constants as the meta-tag CSP in `vite.config.ts` (`connect-src 'self'`, `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'none'`, and `form-action 'none'`).
 - **Hardened PDF.js:** `isEvalSupported: false`, `enableXfa: false`, with self-hosted CMaps, standard fonts, and wasm.
 
 ## Hosting & SEO (Cloudflare Pages)
 
-Cloudflare Pages reads `public/_headers` natively and serves static assets with unmetered bandwidth and DDoS protection:
+Cloudflare Pages reads the generated `dist/_headers` natively and serves static assets with unmetered bandwidth and DDoS protection:
 
 - **Build command:** `npm run build`
 - **Build output directory:** `dist`
 - **Environment variable:** set `VITE_SITE_URL` (for example `https://pdflibre.org`) to emit `<link rel="canonical">`, `og:url`, `SoftwareApplication` JSON-LD, `dist/sitemap.xml`, and `Sitemap:` in `dist/robots.txt`. See [`.env.example`](./.env.example).
+
+Hosts that ignore `_headers` still get the CSP through the `<meta>` tag in `index.html`, but lose `frame-ancestors` (ignored in meta tags), HSTS and the other headers. Configure these by hand on such hosts (see `dist/_headers` for the exact CSP string):
+
+- `Content-Security-Policy` (including `frame-ancestors 'none'`)
+- `Strict-Transport-Security: max-age=31536000; includeSubDomains`
+- `Cross-Origin-Opener-Policy: same-origin`
+- `Cross-Origin-Resource-Policy: same-origin`
+- `Referrer-Policy: no-referrer`
+- `X-Content-Type-Options: nosniff`
+- `Permissions-Policy: camera=(), microphone=(), geolocation=()`
+
+The service worker cache name is stamped at build time (`pdf-libre-<hash>` in `dist/sw.js`), so each new build replaces previously cached assets.
 
 ## Local Development
 
