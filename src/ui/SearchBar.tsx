@@ -43,9 +43,9 @@ export const SearchBar: React.FC<SearchBarProps> = ({
   const trimmed = query.trim();
   const statusText = (() => {
     if (!trimmed) return '';
-    if (indexing) return 'Indexing…';
-    if (matchCount === 0) return '0 / 0';
-    return `${activeMatchIndex + 1} / ${matchCount}`;
+    if (matchCount === 0) return indexing ? 'Indexing…' : '0 / 0';
+    // A trailing + marks a count that is still growing while pages are indexed.
+    return `${activeMatchIndex + 1} / ${matchCount}${indexing ? '+' : ''}`;
   })();
 
   return (
