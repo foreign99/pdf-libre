@@ -39,10 +39,16 @@ export function createIngest<TProxy extends RenderProxyLike>(
   const { engine, openRenderProxy, sanitizeImage, isSupportedImage } = deps;
 
   function heldBytes(): number {
-    let total = 0;
-    for (const source of Object.values(state.history.present.sources)) {
-      total += source.bytes.byteLength;
+    // Undo/redo snapshots keep removed sources alive, so count every distinct source held.
+    const { past, present, future } = state.history;
+    const distinct = new Map<string, number>();
+    for (const snapshot of [...past, present, ...future]) {
+      for (const source of Object.values(snapshot.sources)) {
+        distinct.set(source.id, source.bytes.byteLength);
+      }
     }
+    let total = 0;
+    for (const size of distinct.values()) total += size;
     for (const queued of state.encryptedQueue) total += queued.bytes.byteLength;
     return total;
   }
@@ -54,7 +60,7 @@ export function createIngest<TProxy extends RenderProxyLike>(
       return `${file.name} is ${formatMb(file.size)}, over the ${formatMb(limit)} per-file limit for this device. Nothing was loaded from it.`;
     }
     if (acceptedBytes + file.size > limit) {
-      return `${file.name} (${formatMb(file.size)}) would take the open documents past the ${formatMb(limit)} total limit for this device. Close a document or open it separately.`;
+      return `${file.name} (${formatMb(file.size)}) would take the open documents past the ${formatMb(limit)} total limit for this device. Close the document to free space (deleting pages does not), or open this file separately.`;
     }
     return null;
   }
