@@ -2,29 +2,63 @@ import { useCallback, useEffect, useState } from 'react';
 
 export type Theme = 'light' | 'dark';
 
-function readInitialTheme(): Theme {
+const STORAGE_KEY = 'pdf-libre-theme';
+const DARK_QUERY = '(prefers-color-scheme: dark)';
+
+/** A stored choice wins; with none stored, the OS preference decides. */
+export function resolveTheme(stored: string | null, prefersDark: boolean): Theme {
+  if (stored === 'light' || stored === 'dark') return stored;
+  return prefersDark ? 'dark' : 'light';
+}
+
+function readStored(): Theme | null {
   try {
-    return window.localStorage.getItem('pdf-libre-theme') === 'dark' ? 'dark' : 'light';
+    const value = window.localStorage.getItem(STORAGE_KEY);
+    return value === 'light' || value === 'dark' ? value : null;
   } catch {
-    return 'light';
+    return null;
   }
 }
 
+function writeStored(theme: Theme): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, theme);
+  } catch {
+    // Ignore storage failures in restricted contexts
+  }
+}
+
+function readPrefersDark(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia(DARK_QUERY).matches;
+}
+
+/**
+ * Theme follows the OS (live) until the user toggles. Toggling flips whatever is
+ * currently shown and stores that choice, after which the OS is ignored.
+ * Storage is written only on toggle.
+ */
 export function useTheme(): { theme: Theme; toggleTheme: () => void } {
-  const [theme, setTheme] = useState<Theme>(readInitialTheme);
+  const [stored, setStored] = useState<Theme | null>(readStored);
+  const [prefersDark, setPrefersDark] = useState<boolean>(readPrefersDark);
+  const theme = resolveTheme(stored, prefersDark);
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return undefined;
+    const query = window.matchMedia(DARK_QUERY);
+    const onChange = (event: MediaQueryListEvent) => setPrefersDark(event.matches);
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    try {
-      window.localStorage.setItem('pdf-libre-theme', theme);
-    } catch {
-      // Ignore storage failures in restricted contexts
-    }
   }, [theme]);
 
   const toggleTheme = useCallback(() => {
-    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
-  }, []);
+    const next: Theme = theme === 'dark' ? 'light' : 'dark';
+    writeStored(next);
+    setStored(next);
+  }, [theme]);
 
   return { theme, toggleTheme };
 }

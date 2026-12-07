@@ -8,6 +8,7 @@ self.addEventListener('install', (event) => {
         '/index.html',
         '/manifest.webmanifest',
         '/icon.svg',
+        '/theme-init.js',
         '/pdfjs/pdf.worker.min.mjs',
         '/fonts/Inter-Regular.ttf',
         '/fonts/Caveat-SemiBold.ttf',
