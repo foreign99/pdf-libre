@@ -33,14 +33,4 @@ export default tseslint.config(
       'jsx-a11y/no-autofocus': 'off',
     },
   },
-  {
-    // Known gap, removed by T14 (overlay keyboard access).
-    files: ['src/render/OverlayLayer.tsx'],
-    rules: {
-      'jsx-a11y/click-events-have-key-events': 'off',
-      'jsx-a11y/no-noninteractive-element-interactions': 'off',
-      'jsx-a11y/no-static-element-interactions': 'off',
-      'jsx-a11y/no-autofocus': 'off',
-    },
-  },
 );
