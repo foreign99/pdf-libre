@@ -64,6 +64,9 @@ export type MarkGlyphDescriptor =
       r: number;
     };
 
+/** Placeholder text of a newly placed text overlay; the editor selects it so typing replaces it. */
+export const DEFAULT_OVERLAY_TEXT = 'Type here';
+
 export const MARK_GLYPHS: Record<MarkGlyph, MarkGlyphDescriptor> = {
   check: {
     kind: 'polylines',
@@ -302,7 +305,7 @@ export function createOverlayAtViewportPoint(params: CreateOverlayParams): Overl
       kind: 'text',
       at,
       rotation,
-      text: 'Type here',
+      text: DEFAULT_OVERLAY_TEXT,
       size: textSize,
       color: inkColor,
     };

@@ -7,6 +7,7 @@ import type {
   ToolMode,
 } from '../state/doc-state';
 import {
+  DEFAULT_OVERLAY_TEXT,
   MARK_GLYPHS,
   TEXT_LINE_HEIGHT_RATIO,
   anchoredPdfRectToViewport,
@@ -580,6 +581,9 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                   autoFocus
                   aria-label="Overlay text"
                   value={overlay.text}
+                  onFocus={(e) => {
+                    if (overlay.text === DEFAULT_OVERLAY_TEXT) e.currentTarget.select();
+                  }}
                   onChange={(e) =>
                     onUpdateOverlay(overlay.id, (o) =>
                       o.kind === 'text' ? { ...o, text: e.target.value } : o,
