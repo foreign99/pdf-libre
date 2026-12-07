@@ -158,7 +158,7 @@ export const Dropzone: React.FC<DropzoneProps> = ({
             className="btn-tactile-paper inline-flex h-8 cursor-pointer items-center gap-2 rounded-md px-2.5 text-xs font-medium text-[var(--text)]"
           >
             <span className="hidden sm:inline">Commands</span>
-            <kbd className="rounded border border-[var(--rule-strong)] bg-[var(--paper-well)] px-1.5 py-0.5 font-mono-ui text-[11px] text-[var(--text-muted)]">
+            <kbd className="rounded border border-[var(--rule-strong)] bg-[var(--paper-well)] px-1.5 py-0.5 font-mono-ui text-xs text-[var(--text-muted)]">
               ⌘K
             </kbd>
           </button>

@@ -332,7 +332,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           onClick={onOpenCommandMenu}
           aria-label="Open command menu"
           title={`Command menu (${COMMAND_KEY_LABEL === '⌘K' ? 'Cmd+K' : 'Ctrl+K'})`}
-          className="hidden h-7 cursor-pointer items-center rounded-md border border-[var(--rule-strong)] bg-[var(--paper-raised)] px-2 font-mono-ui text-[11px] text-[var(--text-muted)] transition hover:border-[var(--edge)] hover:text-[var(--ink)] lg:inline-flex"
+          className="hidden h-7 cursor-pointer items-center rounded-md border border-[var(--rule-strong)] bg-[var(--paper-raised)] px-2 font-mono-ui text-xs text-[var(--text-muted)] transition hover:border-[var(--edge)] hover:text-[var(--ink)] lg:inline-flex"
         >
           {COMMAND_KEY_LABEL}
         </button>

@@ -373,7 +373,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 />
               </div>
 
-              <div className="flex justify-between font-mono-ui text-[11px] text-[var(--text-muted)]">
+              <div className="flex justify-between font-mono-ui text-xs text-[var(--text-muted)]">
                 {COMPRESSION_STOPS.map((stop) => (
                   <button
                     key={stop.id}
@@ -451,7 +451,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <Lock className="size-3.5 text-[var(--cobalt-ink)]" aria-hidden="true" />
                   <span>Password protect PDF</span>
                 </label>
-                <span className="rounded bg-[var(--paper-well)] px-1.5 py-0.5 font-mono-ui text-[10px] font-medium text-[var(--text-muted)]">
+                <span className="rounded bg-[var(--paper-well)] px-1.5 py-0.5 font-mono-ui text-xs font-medium text-[var(--text-muted)]">
                   AES-256
                 </span>
               </div>
@@ -468,7 +468,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <div>
                     <label
                       htmlFor={passwordId}
-                      className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]"
+                      className="mb-1 block text-xs font-medium text-[var(--text-muted)]"
                     >
                       Open password
                     </label>
@@ -503,7 +503,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <div>
                     <label
                       htmlFor={confirmPasswordId}
-                      className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]"
+                      className="mb-1 block text-xs font-medium text-[var(--text-muted)]"
                     >
                       Confirm password
                     </label>
@@ -565,7 +565,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     }`}
                   >
                     <div className="text-xs font-medium">{title}</div>
-                    <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">{sub}</div>
+                    <div className="mt-0.5 text-xs text-[var(--text-muted)]">{sub}</div>
                   </button>
                 );
               })}

@@ -297,7 +297,7 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
             <button
               type="button"
               onClick={onWipeSaved}
-              className="cursor-pointer text-[11px] font-medium text-[var(--vermilion)] hover:underline"
+              className="cursor-pointer text-xs font-medium text-[var(--vermilion)] hover:underline"
             >
               Wipe from device
             </button>
@@ -498,7 +498,7 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
               <span className="text-xs font-medium text-[var(--ink)]">
                 Choose a PNG or JPEG image
               </span>
-              <span className="mt-1 font-mono-label text-[10px] text-[var(--text-muted)]">
+              <span className="mt-1 font-mono-label text-[var(--text-muted)]">
                 Re-encoded via canvas · SVG blocked
               </span>
               <input

@@ -81,7 +81,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
 
           <span
             aria-live="polite"
-            className={`min-w-[44px] text-right font-mono-ui text-[11px] ${
+            className={`min-w-[44px] text-right font-mono-ui text-xs ${
               trimmed && !indexing && matchCount === 0
                 ? 'text-[var(--vermilion)]'
                 : 'text-[var(--text-muted)]'

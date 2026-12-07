@@ -307,7 +307,7 @@ const PageCanvasImpl: React.FC<PageCanvasProps> = ({
           </>
         )}
       </div>
-      <div className="mt-2.5 font-mono-label text-[10px] text-[var(--text-faint)]">
+      <div className="mt-2.5 font-mono-label text-[var(--text-faint)]">
         Page {String(pageNumber).padStart(2, '0')}
       </div>
     </div>

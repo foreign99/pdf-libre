@@ -28,7 +28,7 @@ export const StatusBanners: React.FC<StatusBannersProps> = ({
         <button
           type="button"
           onClick={onDismissError}
-          className="cursor-pointer font-mono-label text-[10px] underline underline-offset-4 hover:opacity-80"
+          className="cursor-pointer font-mono-label underline underline-offset-4 hover:opacity-80"
         >
           Dismiss
         </button>
@@ -47,7 +47,7 @@ export const StatusBanners: React.FC<StatusBannersProps> = ({
         <button
           type="button"
           onClick={onDismissWarning}
-          className="cursor-pointer font-mono-label text-[10px] text-[var(--text-muted)] underline underline-offset-4 hover:text-[var(--ink)]"
+          className="cursor-pointer font-mono-label text-[var(--text-muted)] underline underline-offset-4 hover:text-[var(--ink)]"
         >
           Dismiss
         </button>

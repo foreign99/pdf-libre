@@ -119,7 +119,7 @@ export const ToastDeck: React.FC<{
                       {toast.title}
                     </div>
                     {toast.detail && (
-                      <div className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
+                      <div className="mt-0.5 truncate text-xs text-[var(--text-muted)]">
                         {toast.detail}
                       </div>
                     )}
