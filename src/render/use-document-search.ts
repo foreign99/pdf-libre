@@ -9,6 +9,9 @@ import {
   type SearchTextItem,
 } from './pdf-search';
 
+/** Publish the text index to React every N newly indexed pages so matches appear while indexing runs. */
+const PUBLISH_EVERY_PAGES = 10;
+
 export interface DocumentSearch {
   open: boolean;
   query: string;
@@ -83,6 +86,7 @@ export function useDocumentSearch(
     setIndexing(true);
     (async () => {
       const seen = new Set<string>();
+      let sincePublish = 0;
       for (const page of missing) {
         if (cancelled) return;
         const cacheKey = `${page.sourceId}:${page.sourcePageIndex}`;
@@ -98,6 +102,11 @@ export function useDocumentSearch(
           cache.set(cacheKey, extractSearchTextItems(content.items));
         } catch {
           cache.set(cacheKey, []);
+        }
+        sincePublish += 1;
+        if (sincePublish >= PUBLISH_EVERY_PAGES) {
+          sincePublish = 0;
+          setTextIndex(new Map(cache));
         }
       }
       if (!cancelled) {
@@ -131,25 +140,28 @@ export function useDocumentSearch(
     return map;
   }, [matches]);
 
+  // Only a new query restarts at match 1; matches growing while indexing must not move the user.
   useEffect(() => {
     setActiveMatchIndex(0);
-  }, [query, matches.length]);
+  }, [query]);
 
   const activeMatch = matches.length > 0 ? matches[activeMatchIndex % matches.length] : null;
 
+  const activeMatchId = activeMatch?.id ?? null;
+  const activeMatchPageKey = activeMatch?.pageKey ?? null;
   useEffect(() => {
-    if (!activeMatch) return;
+    if (activeMatchId === null || activeMatchPageKey === null) return;
     requestAnimationFrame(() => {
       const activeEl = document.querySelector('[data-active-search-match="true"]');
       if (activeEl instanceof HTMLElement) {
         activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
       } else {
         document
-          .getElementById(`page-${activeMatch.pageKey}`)
+          .getElementById(`page-${activeMatchPageKey}`)
           ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     });
-  }, [activeMatch]);
+  }, [activeMatchId, activeMatchPageKey]);
 
   const step = useCallback(
     (delta: 1 | -1) => {
