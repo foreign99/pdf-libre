@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PDFDocumentProxy, PageViewport } from 'pdfjs-dist';
 import type {
   FieldInfo,
@@ -192,27 +192,27 @@ const PageCanvasImpl: React.FC<PageCanvasProps> = ({
     if (!activeId) lastScrolledMatch.current = null;
   }, [activeId]);
 
-  const viewportCurrent =
-    viewport !== null && viewport.scale === scale && viewport.rotation === totalRotation;
+  // Layers use a viewport derived synchronously from the current scale and rotation, so they stay mounted
+  // (keeping focus, an open editor and an in-progress nudge) while pdf.js re-renders the canvas.
+  const layerViewport = useMemo(() => {
+    if (!viewport) return null;
+    if (viewport.scale === scale && viewport.rotation === totalRotation) return viewport;
+    return viewport.clone({ scale, rotation: totalRotation });
+  }, [viewport, scale, totalRotation]);
   const hasSelectedOverlay =
     selectedOverlayId !== null && pageRef.overlays.some((o) => o.id === selectedOverlayId);
-  const showLayers = viewport !== null && viewportCurrent && (near || hasSelectedOverlay);
+  const showLayers = layerViewport !== null && (near || hasSelectedOverlay);
 
   const base = (pdfDoc && lastPageSize.get(pdfDoc)) ?? DEFAULT_PAGE_SIZE;
-  const sizeFromViewport = (() => {
-    if (!viewport) return null;
-    const swap = (viewport.rotation - totalRotation) % 180 !== 0;
-    const k = scale / viewport.scale;
-    return { width: (swap ? viewport.height : viewport.width) * k, height: (swap ? viewport.width : viewport.height) * k };
-  })();
-  const pageWidth = sizeFromViewport ? sizeFromViewport.width : base.width * scale;
-  const pageHeight = sizeFromViewport ? sizeFromViewport.height : base.height * scale;
+  const pageWidth = layerViewport ? layerViewport.width : base.width * scale;
+  const pageHeight = layerViewport ? layerViewport.height : base.height * scale;
 
   return (
     <div
       ref={wrapperRef}
       id={`page-${pageRef.key}`}
       data-page-key={pageRef.key}
+      data-page-measured={viewport ? 'true' : undefined}
       className="relative mx-auto mb-8 flex flex-col items-center"
     >
       <div
@@ -238,12 +238,12 @@ const PageCanvasImpl: React.FC<PageCanvasProps> = ({
             </button>
           </div>
         )}
-        {viewport && viewportCurrent && searchMatches && searchMatches.length > 0 && (
+        {layerViewport && searchMatches && searchMatches.length > 0 && (
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[5]">
             {searchMatches.map((match) => {
               const isActive = match.id === activeSearchMatchId;
               return match.segments.map((seg, segIdx) => {
-                const rect = computeSegmentViewportRect(seg, viewport);
+                const rect = computeSegmentViewportRect(seg, layerViewport);
                 if (!rect) return null;
                 return (
                   <div
@@ -275,12 +275,12 @@ const PageCanvasImpl: React.FC<PageCanvasProps> = ({
             userSelect: activeTool === 'select' ? 'text' : 'none',
           }}
         />
-        {viewport && showLayers && (
+        {layerViewport && showLayers && (
           <>
             <FieldInputs
               fields={fields}
               sourcePageIndex={pageRef.sourcePageIndex}
-              viewport={viewport}
+              viewport={layerViewport}
               values={fieldValues}
               interactive={activeTool === 'select'}
               onChange={onFieldChange}
@@ -289,7 +289,7 @@ const PageCanvasImpl: React.FC<PageCanvasProps> = ({
               overlays={pageRef.overlays}
               signatures={signatures}
               pngUrls={pngUrls}
-              viewport={viewport}
+              viewport={layerViewport}
               sourceRotation={sourceRotation}
               extraRotation={pageRef.extraRotation}
               currentPageRotation={totalRotation}

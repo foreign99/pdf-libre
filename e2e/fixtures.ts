@@ -89,3 +89,14 @@ export function liveCanvasCount(page: Page) {
     () => [...document.querySelectorAll('main canvas')].filter((c) => (c as HTMLCanvasElement).width > 0).length,
   );
 }
+
+/** Writes a PDF whose pages have the given [width, height] sizes in points. */
+export async function writeSizedPdf(path: string, sizes: Array<[number, number]>) {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  sizes.forEach((size, i) => {
+    const page = doc.addPage(size);
+    page.drawText(`Page ${i + 1} (${size[0]} x ${size[1]})`, { x: 40, y: size[1] - 60, size: 24, font });
+  });
+  await writeFile(path, await doc.save());
+}
