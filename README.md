@@ -37,14 +37,14 @@ Cloudflare Pages reads the generated `dist/_headers` natively and serves static 
 Hosts that ignore `_headers` still get the CSP through the `<meta>` tag in `index.html`, but lose `frame-ancestors` (ignored in meta tags), HSTS and the other headers. Configure these by hand on such hosts (see `dist/_headers` for the exact CSP string):
 
 - `Content-Security-Policy` (including `frame-ancestors 'none'`)
-- `Strict-Transport-Security: max-age=31536000; includeSubDomains`
+- `Strict-Transport-Security: max-age=31536000`
 - `Cross-Origin-Opener-Policy: same-origin`
 - `Cross-Origin-Resource-Policy: same-origin`
 - `Referrer-Policy: no-referrer`
 - `X-Content-Type-Options: nosniff`
 - `Permissions-Policy: camera=(), microphone=(), geolocation=()`
 
-The service worker cache name is stamped at build time (`pdf-libre-<hash>` in `dist/sw.js`), so each new build replaces previously cached assets.
+The service worker cache name is stamped at build time (`pdf-libre-<hash>` in `dist/sw.js`) from the content of every built file, so any change to the app or to a `public/` file replaces previously cached assets. The pdf.js worker, CMaps, standard fonts and wasm live under a versioned path (`/pdfjs/v<pdfjs-dist version>/`), so a new bundle can never be served a cached worker from an older pdf.js. HSTS is emitted without `includeSubDomains`; owners of a custom apex domain can add it knowingly once every subdomain is HTTPS-only.
 
 ## Local Development
 
