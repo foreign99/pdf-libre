@@ -129,6 +129,8 @@ export interface ExportRunOptions {
 export interface RasterizeHooks {
   onProgress?: (progress: ExportProgress) => void;
   signal?: AbortSignal;
+  /** Hand `pdfBytes` to pdf.js without cloning; the caller must not use them afterwards. */
+  transferInput?: boolean;
 }
 
 export type RasterizePdfPagesFn = (
@@ -308,7 +310,7 @@ export async function renderPdfPagesToRaster(
   throwIfAborted(signal);
   // Lazy-import pdf.js so pure export planning and Node tests don't evaluate browser DOM globals.
   const { openPdfForRender, RENDER_ANNOTATION_MODE } = await import('../render/pdfjs');
-  const proxy = await openPdfForRender(pdfBytes, '');
+  const proxy = await openPdfForRender(pdfBytes, '', { transfer: Boolean(hooks.transferInput) });
   const scale = opts.dpi / 72;
   const kind: 'png' | 'jpeg' = opts.mime === 'image/png' ? 'png' : 'jpeg';
   const pages: RasterPageInput[] = [];
@@ -384,12 +386,19 @@ interface RunControl {
   /** Throws an AbortError when the caller cancelled; call between phases. */
   check(): void;
   report(phase: ExportPhase, done: number, total: number): void;
-  rasterize(pdfBytes: Uint8Array, opts: RasterizePdfOptions): Promise<RasterPageInput[]>;
+  /** `consume` means the caller never uses `pdfBytes` again, so pdf.js may take the buffer. */
+  rasterize(
+    pdfBytes: Uint8Array,
+    opts: RasterizePdfOptions,
+    consume: boolean,
+  ): Promise<RasterPageInput[]>;
 }
 
 export function createExportPipeline(deps: ExportPipelineDeps = {}): ExportPipeline {
   const engine = deps.engine ?? workerPdfEngine;
-  const rasterizePdfPages = deps.rasterizePdfPages ?? renderPdfPagesToRaster;
+  const injectedRasterizer = deps.rasterizePdfPages;
+  // Only the built-in rasterizer understands `transferInput`; injected ones keep the 2-3 arg form.
+  const rasterizePdfPages: RasterizePdfPagesFn = injectedRasterizer ?? renderPdfPagesToRaster;
 
   function makeControl(options: ExportRunOptions = {}): RunControl {
     const { onProgress, signal } = options;
@@ -398,8 +407,14 @@ export function createExportPipeline(deps: ExportPipelineDeps = {}): ExportPipel
     return {
       check: () => throwIfAborted(signal),
       report: (phase, done, total) => onProgress?.({ phase, done, total }),
-      rasterize: (pdfBytes, opts) =>
-        hooks ? rasterizePdfPages(pdfBytes, opts, hooks) : rasterizePdfPages(pdfBytes, opts),
+      rasterize: (pdfBytes, opts, consume) => {
+        if (!injectedRasterizer && consume) {
+          return rasterizePdfPages(pdfBytes, opts, { ...hooks, transferInput: true });
+        }
+        return hooks
+          ? rasterizePdfPages(pdfBytes, opts, hooks)
+          : rasterizePdfPages(pdfBytes, opts);
+      },
     };
   }
 
@@ -428,11 +443,16 @@ export function createExportPipeline(deps: ExportPipelineDeps = {}): ExportPipel
       let finalBytes = compiled;
 
       if (needsSelectiveRedaction) {
-        const rasterPages = await ctl.rasterize(compiled, {
-          dpi: REDACTION_RASTER_DPI,
-          mime: 'image/png',
-          pageIndices: plan.redactedPageIndices,
-        });
+        // `compiled` is reused below, so pdf.js must get a copy, not the buffer.
+        const rasterPages = await ctl.rasterize(
+          compiled,
+          {
+            dpi: REDACTION_RASTER_DPI,
+            mime: 'image/png',
+            pageIndices: plan.redactedPageIndices,
+          },
+          false,
+        );
         if (rasterPages.length !== plan.redactedPageIndices.length) {
           throw new Error('Failed to rasterize all redacted pages.');
         }
@@ -447,6 +467,7 @@ export function createExportPipeline(deps: ExportPipelineDeps = {}): ExportPipel
         finalBytes = await engine.replacePagesWithRasters(compiled, replacements, {
           stripMetadata: true,
           encryption,
+          consume: true,
         });
         ctl.check();
       }
@@ -485,16 +506,20 @@ export function createExportPipeline(deps: ExportPipelineDeps = {}): ExportPipel
     }
 
     const stop = getCompressionStop(request.compression);
-    const rasterPages = await ctl.rasterize(compiled, {
-      dpi: stop.dpi ?? 150,
-      mime: 'image/jpeg',
-      quality: stop.quality ?? 0.78,
-    });
+    const rasterPages = await ctl.rasterize(
+      compiled,
+      { dpi: stop.dpi ?? 150, mime: 'image/jpeg', quality: stop.quality ?? 0.78 },
+      true,
+    );
     ctl.check();
     ctl.report('assemble', 0, 1);
-    const compressed = encryption
-      ? await engine.buildPdfFromImages(rasterPages, plan.effectiveStripMetadata, encryption)
-      : await engine.buildPdfFromImages(rasterPages, plan.effectiveStripMetadata);
+    // Raster page bytes are pipeline-owned intermediates, so the worker may take them.
+    const compressed = await engine.buildPdfFromImages(
+      rasterPages,
+      plan.effectiveStripMetadata,
+      encryption,
+      { consume: true },
+    );
     ctl.check();
     const savedPercent = computeSavedPercent(plan.baselineBytes, compressed.byteLength);
     const sizeStr = formatByteSize(compressed.byteLength);
@@ -534,11 +559,11 @@ export function createExportPipeline(deps: ExportPipelineDeps = {}): ExportPipel
     ctl.check();
     const mime: 'image/png' | 'image/jpeg' =
       request.format === 'png' ? 'image/png' : 'image/jpeg';
-    const rasterPages = await ctl.rasterize(compiled, {
-      dpi: request.dpi,
-      mime,
-      quality: request.format === 'jpeg' ? IMAGE_JPEG_QUALITY : undefined,
-    });
+    const rasterPages = await ctl.rasterize(
+      compiled,
+      { dpi: request.dpi, mime, quality: request.format === 'jpeg' ? IMAGE_JPEG_QUALITY : undefined },
+      true,
+    );
     ctl.check();
     if (rasterPages.length === 0) {
       throw new Error('No pages rendered for export.');
