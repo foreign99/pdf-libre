@@ -4,7 +4,26 @@ import type { SessionContext } from './context';
 import type { IngestFilesResult, RenderProxyLike } from './types';
 import { errorMessage, safeDestroy } from './util';
 
-const LARGE_FILE_BYTES = 100 * 1024 * 1024;
+const MB = 1024 * 1024;
+const LARGE_FILE_BYTES = 100 * MB;
+const MAX_OPEN_BYTES = 500 * MB;
+const MAX_OPEN_BYTES_LOW_MEMORY = 200 * MB;
+const LOW_MEMORY_DEVICE_GB = 4;
+
+/** Per-file and total-session ceiling; lower on devices reporting <= 4 GB of RAM. */
+function openBytesLimit(): number {
+  const memoryGb =
+    typeof navigator === 'undefined'
+      ? undefined
+      : (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  return memoryGb !== undefined && memoryGb <= LOW_MEMORY_DEVICE_GB
+    ? MAX_OPEN_BYTES_LOW_MEMORY
+    : MAX_OPEN_BYTES;
+}
+
+function formatMb(bytes: number): string {
+  return `${Math.round(bytes / MB)} MB`;
+}
 
 export interface Ingest {
   ingestFiles(files: FileList | File[]): Promise<IngestFilesResult>;
@@ -18,6 +37,27 @@ export function createIngest<TProxy extends RenderProxyLike>(
 ): Ingest {
   const { state, deps } = ctx;
   const { engine, openRenderProxy, sanitizeImage, isSupportedImage } = deps;
+
+  function heldBytes(): number {
+    let total = 0;
+    for (const source of Object.values(state.history.present.sources)) {
+      total += source.bytes.byteLength;
+    }
+    for (const queued of state.encryptedQueue) total += queued.bytes.byteLength;
+    return total;
+  }
+
+  /** Returns a load error when accepting `file` would exceed the memory ceiling, else null. */
+  function sizeLimitError(file: File, acceptedBytes: number): string | null {
+    const limit = openBytesLimit();
+    if (file.size > limit) {
+      return `${file.name} is ${formatMb(file.size)}, over the ${formatMb(limit)} per-file limit for this device. Nothing was loaded from it.`;
+    }
+    if (acceptedBytes + file.size > limit) {
+      return `${file.name} (${formatMb(file.size)}) would take the open documents past the ${formatMb(limit)} total limit for this device. Close a document or open it separately.`;
+    }
+    return null;
+  }
 
   async function attachSource(
     source: Source,
@@ -146,12 +186,23 @@ export function createIngest<TProxy extends RenderProxyLike>(
 
       let loadedCount = 0;
       let queuedEncrypted = 0;
+      let acceptedBytes = heldBytes();
+      const accept = (file: File): boolean => {
+        const problem = sizeLimitError(file, acceptedBytes);
+        if (problem) {
+          errors.push(problem);
+          return false;
+        }
+        acceptedBytes += file.size;
+        return true;
+      };
 
       state.loadError = errors.length > 0 ? errors.join(' ') : null;
       ctx.beginLoading();
       try {
         for (const file of pdfs) {
           if (state.disposed || epoch !== state.sessionEpoch) break;
+          if (!accept(file)) continue;
           try {
             const buf = await file.arrayBuffer();
             const res = await ingestPdfBytes(file.name, new Uint8Array(buf), '', epoch);
@@ -167,9 +218,10 @@ export function createIngest<TProxy extends RenderProxyLike>(
           }
         }
 
-        if (images.length > 0 && !state.disposed && epoch === state.sessionEpoch) {
+        const withinLimit = images.filter(accept);
+        if (withinLimit.length > 0 && !state.disposed && epoch === state.sessionEpoch) {
           try {
-            const res = await ingestImagesBatch(images, epoch);
+            const res = await ingestImagesBatch(withinLimit, epoch);
             if (res.ok) loadedCount += 1;
             else if (res.error) errors.push(res.error);
           } catch (err) {

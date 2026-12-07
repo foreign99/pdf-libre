@@ -3,6 +3,14 @@ import type { InspectResult } from './inspect';
 import type { PageRasterReplacement, RasterPageInput } from './image-to-pdf';
 import type { WorkerRequest, WorkerResponse } from './compile.worker';
 
+/**
+ * `consume: true` transfers the caller's buffers to the worker instead of cloning them.
+ * The caller must never touch those buffers again; never pass Source.bytes or signature bytes.
+ */
+export interface ConsumeOption {
+  consume?: boolean;
+}
+
 export interface PdfEngine {
   inspectPdf(name: string, bytes: Uint8Array, password?: string): Promise<InspectResult>;
   compileDocument(state: DocState, opts: ExportOptions): Promise<Uint8Array>;
@@ -10,11 +18,12 @@ export interface PdfEngine {
     pages: RasterPageInput[],
     stripMetadata?: boolean,
     encryption?: PdfEncryptionOptions,
+    opts?: ConsumeOption,
   ): Promise<Uint8Array>;
   replacePagesWithRasters(
     pdfBytes: Uint8Array,
     replacements: PageRasterReplacement[],
-    opts?: { stripMetadata?: boolean; encryption?: PdfEncryptionOptions },
+    opts?: { stripMetadata?: boolean; encryption?: PdfEncryptionOptions } & ConsumeOption,
   ): Promise<Uint8Array>;
   createSamplePdf(): Promise<Uint8Array>;
 }
@@ -55,6 +64,16 @@ function cloneBytes(bytes: Uint8Array): Uint8Array {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   return copy;
+}
+
+function takeBytes(bytes: Uint8Array, consume: boolean | undefined): Uint8Array {
+  // SharedArrayBuffer cannot be transferred, so those are still copied.
+  return consume && bytes.buffer instanceof ArrayBuffer ? bytes : cloneBytes(bytes);
+}
+
+/** Distinct transferable buffers; the same buffer twice in a transfer list is a DataCloneError. */
+function transferList(chunks: Uint8Array[]): Transferable[] {
+  return [...new Set(chunks.map((chunk) => chunk.buffer as ArrayBuffer))];
 }
 
 function unwrapBytesResponse(
@@ -163,9 +182,13 @@ export function createWorkerPdfEngine(
       pages: RasterPageInput[],
       stripMetadata = true,
       encryption?: PdfEncryptionOptions,
+      opts?: ConsumeOption,
     ): Promise<Uint8Array> {
-      const clonedPages = pages.map((page) => ({ ...page, bytes: cloneBytes(page.bytes) }));
-      const transfer = clonedPages.map((page) => page.bytes.buffer);
+      const clonedPages = pages.map((page) => ({
+        ...page,
+        bytes: takeBytes(page.bytes, opts?.consume),
+      }));
+      const transfer = transferList(clonedPages.map((page) => page.bytes));
       return request(
         { type: 'BUILD_IMAGE_PDF', pages: clonedPages, stripMetadata, encryption },
         (res) => unwrapBytesResponse(res, 'BUILD_IMAGE_PDF_RESULT'),
@@ -176,17 +199,17 @@ export function createWorkerPdfEngine(
     replacePagesWithRasters(
       pdfBytes: Uint8Array,
       replacements: PageRasterReplacement[],
-      opts?: { stripMetadata?: boolean; encryption?: PdfEncryptionOptions },
+      opts?: { stripMetadata?: boolean; encryption?: PdfEncryptionOptions } & ConsumeOption,
     ): Promise<Uint8Array> {
-      const clonedPdf = cloneBytes(pdfBytes);
+      const clonedPdf = takeBytes(pdfBytes, opts?.consume);
       const clonedReplacements = replacements.map((entry) => ({
         pageIndex: entry.pageIndex,
-        raster: { ...entry.raster, bytes: cloneBytes(entry.raster.bytes) },
+        raster: { ...entry.raster, bytes: takeBytes(entry.raster.bytes, opts?.consume) },
       }));
-      const transfer: Transferable[] = [
-        clonedPdf.buffer,
-        ...clonedReplacements.map((entry) => entry.raster.bytes.buffer),
-      ];
+      const transfer = transferList([
+        clonedPdf,
+        ...clonedReplacements.map((entry) => entry.raster.bytes),
+      ]);
       return request(
         {
           type: 'REPLACE_PAGES_WITH_RASTERS',

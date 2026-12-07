@@ -1,4 +1,4 @@
-import type { ExportRequest } from '../../export/export-pipeline';
+import type { ExportProgress, ExportRequest } from '../../export/export-pipeline';
 import type { SessionContext } from './context';
 import type { RenderProxyLike } from './types';
 import { errorMessage } from './util';
@@ -9,6 +9,9 @@ export interface ExportRunner {
   runExport(req: ExportRequest): Promise<boolean>;
   clearExportError(): void;
   clearResetTimer(): void;
+  cancelExport(): void;
+  /** Aborts an in-flight export without a toast; used when the document or session goes away. */
+  abortSilently(): void;
 }
 
 export function createExportRunner<TProxy extends RenderProxyLike>(
@@ -23,21 +26,46 @@ export function createExportRunner<TProxy extends RenderProxyLike>(
     }
   }
 
+  /** Detaches the in-flight run so its late result is ignored and a new export may start. */
+  function detachInFlight(): boolean {
+    const controller = state.exportAbort;
+    if (!controller) return false;
+    state.exportAbort = null;
+    controller.abort();
+    state.exporting = false;
+    state.exportProgress = null;
+    return true;
+  }
+
   return {
     clearResetTimer,
 
     async runExport(req: ExportRequest): Promise<boolean> {
       if (state.exporting || state.disposed) return false;
       const epoch = state.sessionEpoch;
+      const controller = new AbortController();
+      const isCurrent = (): boolean =>
+        state.exportAbort === controller && !state.disposed && epoch === state.sessionEpoch;
+      state.exportAbort = controller;
       state.exporting = true;
       state.exportStatus = 'exporting';
       state.exportError = null;
+      state.exportProgress = null;
       clearResetTimer();
       ctx.emit();
 
+      const onProgress = (progress: ExportProgress): void => {
+        if (!isCurrent()) return;
+        state.exportProgress = progress;
+        ctx.emit();
+      };
+
       try {
-        const result = await deps.exportPipeline.run(state.history.present, req);
-        if (state.disposed || epoch !== state.sessionEpoch) return false;
+        const result = await deps.exportPipeline.run(state.history.present, req, {
+          onProgress,
+          signal: controller.signal,
+        });
+        if (!isCurrent()) return false;
         deps.downloadFile(result.bytes, result.filename, result.mimeType);
         ctx.appendToast({ ...result.toastMessage, tone: 'success' });
         state.exportStatus = 'done';
@@ -51,15 +79,20 @@ export function createExportRunner<TProxy extends RenderProxyLike>(
         ctx.emit();
         return true;
       } catch (err) {
-        if (!state.disposed && epoch === state.sessionEpoch) {
+        if (isCurrent()) {
           state.exportStatus = 'idle';
           state.exportError = errorMessage(err, 'Failed to export.');
           ctx.emit();
         }
         return false;
       } finally {
-        state.exporting = false;
-        if (!state.disposed) ctx.emit();
+        // A cancelled run already reset these; do not clobber a newer export's flags.
+        if (state.exportAbort === controller) {
+          state.exportAbort = null;
+          state.exporting = false;
+          state.exportProgress = null;
+          if (!state.disposed) ctx.emit();
+        }
       }
     },
 
@@ -67,6 +100,22 @@ export function createExportRunner<TProxy extends RenderProxyLike>(
       if (state.exportError === null) return;
       state.exportError = null;
       ctx.emit();
+    },
+
+    cancelExport(): void {
+      if (!detachInFlight()) return;
+      state.exportStatus = 'idle';
+      state.exportError = null;
+      ctx.appendToast({
+        title: 'Export cancelled',
+        detail: 'Nothing was downloaded',
+        tone: 'neutral',
+      });
+      ctx.emit();
+    },
+
+    abortSilently(): void {
+      detachInFlight();
     },
   };
 }

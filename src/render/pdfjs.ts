@@ -32,11 +32,16 @@ function ensureWorker(): void {
 export async function openPdfForRender(
   bytes: Uint8Array,
   password: string,
+  opts: { transfer?: boolean } = {},
 ): Promise<RenderDocument> {
   ensureWorker();
-  // Clone bytes so pdf.js transferring the buffer to its worker never detaches our Source.bytes
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
+  // Clone by default so pdf.js transferring the buffer never detaches the caller's bytes
+  // (Source.bytes). `transfer` is for single-use buffers the caller never touches again.
+  let copy = bytes;
+  if (!opts.transfer) {
+    copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+  }
 
   const loadingTask = pdfjs.getDocument({
     data: copy,
