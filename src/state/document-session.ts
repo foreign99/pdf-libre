@@ -37,8 +37,7 @@ import {
   type ImageFileLike,
   type SanitizedImage,
 } from '../media/image-sanitizer';
-import type { ExportVisualState } from '../ui/motion';
-import type { ToastItem } from '../ui/ToastDeck';
+import type { ExportVisualState, ToastItem } from './session-types';
 
 const LARGE_FILE_BYTES = 100 * 1024 * 1024;
 const MAX_TOASTS = 5;

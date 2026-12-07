@@ -2,14 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { X } from 'lucide-react';
 import { SPRING_SNAP } from './motion';
+import type { ToastItem } from '../state/session-types';
 
-export interface ToastItem {
-  id: string;
-  title: string;
-  detail?: string;
-  tone?: 'neutral' | 'success' | 'warning';
-  durationMs?: number;
-}
+export type { ToastItem };
 
 const MAX_VISIBLE = 3;
 const DEFAULT_DURATION_MS = 3400;

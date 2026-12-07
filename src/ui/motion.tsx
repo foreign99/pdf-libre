@@ -1,11 +1,12 @@
 import React from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import type { ExportVisualState } from '../state/session-types';
 
 export const SPRING_SNAP = { type: 'spring' as const, duration: 0.26, bounce: 0 };
 export const SPRING_FAST = { type: 'spring' as const, duration: 0.18, bounce: 0 };
 export const SPRING_MAGNET = { stiffness: 320, damping: 28, mass: 0.6 };
 
-export type ExportVisualState = 'idle' | 'exporting' | 'done';
+export type { ExportVisualState };
 
 export const MorphExportIcon: React.FC<{
   status: ExportVisualState;
