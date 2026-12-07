@@ -8,15 +8,26 @@ const PRECACHE_URLS = ['/' /*__PRECACHE_URLS__*/];
 // Vary: Origin), which would make a precached entry miss for a request with different headers.
 const MATCH = { ignoreVary: true };
 
+// Fetch each URL fresh and store it only if it is a usable, non-redirected response. Any failure rejects,
+// so a bad deploy fails the install and the previous worker (and its cache) stays in charge.
+async function precache(cache, url) {
+  const res = await fetch(new Request(url, { cache: 'reload' }));
+  const isHtml = (res.headers.get('Content-Type') || '').toLowerCase().includes('text/html');
+  if (!res.ok || res.redirected || (isHtml && url !== '/')) {
+    throw new Error('Precache failed for ' + url + ' (' + res.status + ')');
+  }
+  await cache.put(url, res);
+}
+
+// No skipWaiting(): a new version waits until every tab of the app is closed. Open tabs keep their old
+// worker and cache, so their later lazy requests for old hashed chunks still resolve.
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) =>
-      cache.addAll(PRECACHE_URLS),
-    ),
+    caches.open(CACHE_NAME).then((cache) => Promise.all(PRECACHE_URLS.map((url) => precache(cache, url)))),
   );
-  self.skipWaiting();
 });
 
+// clients.claim() only matters on the very first install, when there is no previous worker.
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
@@ -47,7 +58,7 @@ self.addEventListener('fetch', (event) => {
           // Scoped to this cache: caches.match() would also search stale caches an old SW may recreate.
           caches
             .open(CACHE_NAME)
-            .then((cache) => cache.match(req, MATCH).then((cached) => cached || cache.match('/index.html', MATCH))),
+            .then((cache) => cache.match(req, MATCH).then((cached) => cached || cache.match('/', MATCH))),
         ),
     );
     return;

@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { computeBuildId, precacheUrls } from './build/sw-manifest';
 
 function resolveSiteUrl(raw: string | undefined): string | null {
   if (!raw) return null;
@@ -81,46 +81,8 @@ const securityHeadersPlugin: Plugin = {
 const BUILD_ID_TOKEN = '__BUILD_ID__';
 const PRECACHE_TOKEN = '/*__PRECACHE_URLS__*/';
 
-// Not precached: the service worker itself, host config, crawler files, and the pdf.js character maps
-// (about 170 files only needed for some CJK PDFs; they are cached when first requested).
-const PRECACHE_EXCLUDE = [
-  /^sw\.js$/,
-  /^_headers$/,
-  /^robots\.txt$/,
-  /^sitemap\.xml$/,
-  /^pdfjs\/[^/]+\/cmaps\//,
-  /\/LICENSE[^/]*$/,
-];
-
-function precacheUrls(outDir: string): string[] {
-  return listFiles(outDir)
-    .filter((path) => !PRECACHE_EXCLUDE.some((pattern) => pattern.test(path)))
-    .sort()
-    .map((path) => `/${path}`);
-}
-
 function readPackageVersion(path: string): string {
   return (JSON.parse(readFileSync(path, 'utf-8')) as { version: string }).version;
-}
-
-function listFiles(dir: string, base = dir): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const full = join(dir, entry.name);
-    return entry.isDirectory() ? listFiles(full, base) : [relative(base, full).split(sep).join('/')];
-  });
-}
-
-// Hash of every emitted file (path + bytes), so a change to any public/ file or bundle changes the cache name.
-// sw.js is hashed from its unstamped source (placeholders intact), which keeps the id deterministic while
-// still covering edits to the precache list.
-function computeBuildId(outDir: string, versions: string[]): string {
-  const hash = createHash('sha256');
-  hash.update(JSON.stringify(versions));
-  for (const path of listFiles(outDir).sort()) {
-    hash.update(`\0${path}\0`);
-    hash.update(readFileSync(join(outDir, path)));
-  }
-  return hash.digest('hex').slice(0, 12);
 }
 
 const serviceWorkerVersion = (): Plugin => {

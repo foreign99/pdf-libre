@@ -1,0 +1,6 @@
+# Content-hashed into the service worker cache name; keep identical across platforms.
+public/sw.js text eol=lf
+public/theme-init.js text eol=lf
+public/manifest.webmanifest text eol=lf
+public/icon.svg text eol=lf
+index.html text eol=lf

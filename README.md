@@ -24,7 +24,7 @@ A fast, open-source, **100% in-browser** PDF workbench for filling forms, signin
 
 - **Runs in your browser tab:** Zero backend, zero accounts, and zero file uploads—PDF parsing, encryption, and compilation run inside a dedicated Web Worker (`@cantoo/pdf-lib` and `@cantoo/fontkit` never enter the main-thread bundle).
 - **Strict Content Security Policy:** Emitted as `dist/_headers` at build time from the same constants as the meta-tag CSP in `vite.config.ts` (`connect-src 'self'`, `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'none'`, and `form-action 'none'`).
-- **Hardened PDF.js:** `isEvalSupported: false`, `enableXfa: false`, with self-hosted CMaps, standard fonts, and wasm.
+- **Hardened PDF.js:** pdf.js 6 has no `eval` or `new Function` path; PostScript functions and image decoders use WebAssembly, which the CSP allows through `'wasm-unsafe-eval'`. XFA and scripting stay disabled, no annotation layer is mounted, and CMaps, standard fonts and wasm are self-hosted.
 
 ## Hosting & SEO (Cloudflare Pages)
 
@@ -44,7 +44,7 @@ Hosts that ignore `_headers` still get the CSP through the `<meta>` tag in `inde
 - `X-Content-Type-Options: nosniff`
 - `Permissions-Policy: camera=(), microphone=(), geolocation=()`
 
-The service worker cache name is stamped at build time (`pdf-libre-<hash>` in `dist/sw.js`) from the content of every built file, so any change to the app or to a `public/` file replaces previously cached assets. The pdf.js worker, CMaps, standard fonts and wasm live under a versioned path (`/pdfjs/v<pdfjs-dist version>/`), so a new bundle can never be served a cached worker from an older pdf.js. The precache list is generated from the build output, so the app works offline from the first visit; only the pdf.js character maps (needed for some CJK PDFs) are cached on first use. HSTS is emitted without `includeSubDomains`; owners of a custom apex domain can add it knowingly once every subdomain is HTTPS-only.
+The service worker cache name is stamped at build time (`pdf-libre-<hash>` in `dist/sw.js`) from the content of every built file, so any change to the app or to a `public/` file replaces previously cached assets. The pdf.js worker, CMaps, standard fonts and wasm live under a versioned path (`/pdfjs/v<pdfjs-dist version>/`), so a new bundle can never be served a cached worker from an older pdf.js. The precache list is generated from the build output, so the app works offline from the first visit; a new version's service worker takes over once all tabs of the app are closed, and open tabs keep working on the version they loaded; only the pdf.js character maps (needed for some CJK PDFs) are cached on first use. HSTS is emitted without `includeSubDomains`; owners of a custom apex domain can add it knowingly once every subdomain is HTTPS-only.
 
 ## Local Development
 

@@ -52,7 +52,6 @@ describe.each(Object.entries(THEMES))('%s theme contrast', (_name, selector) => 
 
   it.each(pairs)('%s on %s is at least 4.5:1', (fg, bg) => {
     const ratio = contrast(get(fg), get(bg));
-    console.info(`${_name} ${fg} ${get(fg)} on ${bg} ${get(bg)}: ${ratio.toFixed(2)}`);
     expect(ratio).toBeGreaterThanOrEqual(AA);
   });
 });

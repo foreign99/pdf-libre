@@ -63,7 +63,7 @@ export const PasswordModal: React.FC<PasswordModalProps> = ({
               className="w-full rounded-md border border-[var(--rule-strong)] bg-[var(--paper-raised)] px-3 py-2 text-sm text-[var(--ink)]"
             />
           </div>
-          {error && <p className="text-xs text-[var(--vermilion)]">{error}</p>}
+          {error && <p role="alert" className="text-xs text-[var(--vermilion)]">{error}</p>}
         </div>
 
         <div className="flex justify-end gap-2 border-t border-[var(--rule)] bg-[var(--paper)]/60 px-5 py-3.5 rounded-b-[8px]">
