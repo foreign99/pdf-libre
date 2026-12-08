@@ -20,7 +20,6 @@ export interface ViewportLike {
   rotation: number;
   convertToPdfPoint(x: number, y: number): number[];
   convertToViewportPoint(x: number, y: number): number[];
-  convertToViewportRectangle(rect: [number, number, number, number]): number[];
 }
 
 export interface ViewportPoint {
@@ -64,6 +63,9 @@ export type MarkGlyphDescriptor =
       cy: number;
       r: number;
     };
+
+/** Placeholder text of a newly placed text overlay; the editor selects it so typing replaces it. */
+export const DEFAULT_OVERLAY_TEXT = 'Type here';
 
 export const MARK_GLYPHS: Record<MarkGlyph, MarkGlyphDescriptor> = {
   check: {
@@ -193,12 +195,9 @@ export function pdfRectToViewport(
   viewport: ViewportLike,
   rect: PdfRect,
 ): ViewportRect {
-  const [x1, y1, x2, y2] = viewport.convertToViewportRectangle([
-    rect.x,
-    rect.y,
-    rect.x + rect.w,
-    rect.y + rect.h,
-  ]);
+  // PageViewport.convertToViewportRectangle was removed in pdf.js 6.x; convert two corners instead.
+  const [x1, y1] = viewport.convertToViewportPoint(rect.x, rect.y);
+  const [x2, y2] = viewport.convertToViewportPoint(rect.x + rect.w, rect.y + rect.h);
   const left = Math.min(x1, x2);
   const top = Math.min(y1, y2);
   return {
@@ -306,7 +305,7 @@ export function createOverlayAtViewportPoint(params: CreateOverlayParams): Overl
       kind: 'text',
       at,
       rotation,
-      text: 'Type here',
+      text: DEFAULT_OVERLAY_TEXT,
       size: textSize,
       color: inkColor,
     };

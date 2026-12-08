@@ -62,7 +62,7 @@ async function extractPageText(bytes: Uint8Array, pageNum: number, password = ''
       .join(' ')
       .trim();
   } finally {
-    await proxy.destroy();
+    await proxy.loadingTask.destroy();
   }
 }
 
@@ -264,7 +264,7 @@ describe('AES-256 encryption, unlock, and true permanent redaction', () => {
         expect(after.height).toBeCloseTo(before.height + 18, 1);
       }
     } finally {
-      await proxy.destroy();
+      await proxy.loadingTask.destroy();
     }
   });
 });

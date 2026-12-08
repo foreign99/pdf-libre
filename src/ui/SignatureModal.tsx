@@ -260,7 +260,7 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
           type="button"
           disabled={!hasDrawn || busy}
           onClick={() => void commitDrawn()}
-          className="btn-tactile-ink cursor-pointer rounded-[4px] px-4 py-2 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-35"
+          className="btn-tactile-ink cursor-pointer rounded-[4px] px-4 py-2 text-xs font-medium text-[var(--cobalt-fg)] disabled:cursor-not-allowed disabled:opacity-35"
         >
           Use Signature
         </button>
@@ -270,7 +270,7 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
           type="button"
           disabled={!typedText.trim()}
           onClick={commitTyped}
-          className="btn-tactile-ink cursor-pointer rounded-[4px] px-4 py-2 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-35"
+          className="btn-tactile-ink cursor-pointer rounded-[4px] px-4 py-2 text-xs font-medium text-[var(--cobalt-fg)] disabled:cursor-not-allowed disabled:opacity-35"
         >
           Use Signature
         </button>
@@ -297,7 +297,7 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
             <button
               type="button"
               onClick={onWipeSaved}
-              className="cursor-pointer text-[11px] font-medium text-[var(--vermilion)] hover:underline"
+              className="cursor-pointer text-xs font-medium text-[var(--vermilion)] hover:underline"
             >
               Wipe from device
             </button>
@@ -335,9 +335,9 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
                   type="button"
                   aria-label={`Delete ${sig.label}`}
                   onClick={() => onDeleteSignature(sig.id)}
-                  className="absolute -right-1.5 -top-1.5 hidden h-4 w-4 cursor-pointer items-center justify-center rounded-full bg-[var(--ink)] text-white group-hover:flex group-focus-within:flex hover:bg-[var(--vermilion)]"
+                  className="absolute -right-1.5 -top-1.5 hidden h-4 w-4 cursor-pointer items-center justify-center rounded-full bg-[var(--ink)] text-[var(--paper)] group-hover:flex group-focus-within:flex hover:bg-[var(--vermilion)]"
                 >
-                  <Trash2 className="h-2.5 w-2.5" />
+                  <Trash2 aria-hidden="true" className="h-2.5 w-2.5" />
                 </button>
               </div>
             ))}
@@ -369,7 +369,7 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
                     : 'text-[var(--text-muted)] hover:text-[var(--ink)]'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" />
+                <Icon aria-hidden="true" className="h-3.5 w-3.5" />
                 {label}
                 {selected && (
                   <motion.span
@@ -494,11 +494,11 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
                   : 'cursor-pointer hover:border-[var(--ink)]'
               }`}
             >
-              <Upload className="mb-2 h-5 w-5 text-[var(--text-muted)]" />
+              <Upload aria-hidden="true" className="mb-2 h-5 w-5 text-[var(--text-muted)]" />
               <span className="text-xs font-medium text-[var(--ink)]">
                 Choose a PNG or JPEG image
               </span>
-              <span className="mt-1 font-mono-label text-[10px] text-[var(--text-muted)]">
+              <span className="mt-1 font-mono-label text-[var(--text-muted)]">
                 Re-encoded via canvas · SVG blocked
               </span>
               <input
@@ -526,10 +526,14 @@ export const SignatureModal: React.FC<SignatureModalProps> = ({
             type="checkbox"
             checked={remember}
             onChange={(e) => setRemember(e.target.checked)}
+            aria-describedby="remember-signature-hint"
             className="h-3.5 w-3.5 accent-[var(--cobalt)]"
           />
           Remember on this device (local IndexedDB only)
         </label>
+        <p id="remember-signature-hint" className="mt-1 pl-[22px] text-xs text-[var(--text-muted)]">
+          Don't use on a shared computer.
+        </p>
       </div>
     </Modal>
   );

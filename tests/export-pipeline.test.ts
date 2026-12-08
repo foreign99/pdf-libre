@@ -420,7 +420,7 @@ describe('createExportPipeline', () => {
       mime: 'image/jpeg',
       quality: balancedStop.quality,
     });
-    expect(buildPdfFromImages).toHaveBeenCalledWith(rasterStub, true);
+    expect(buildPdfFromImages).toHaveBeenCalledWith(rasterStub, true, undefined, { consume: true });
     expect(subsetLarger.baselineBytes).toBe(100_000);
     expect(subsetLarger.savedPercent).toBe(0);
     expect(subsetLarger.toastMessage.detail).not.toContain('smaller');
@@ -439,7 +439,7 @@ describe('createExportPipeline', () => {
       mime: 'image/jpeg',
       quality: compactStop.quality,
     });
-    expect(buildPdfFromImages).toHaveBeenLastCalledWith(rasterStub, false);
+    expect(buildPdfFromImages).toHaveBeenLastCalledWith(rasterStub, false, undefined, { consume: true });
     expect(subsetSmaller.savedPercent).toBe(40);
     expect(subsetSmaller.toastMessage).toEqual({
       title: 'Compressed PDF exported',
@@ -512,7 +512,7 @@ describe('triggerFileDownload', () => {
   it('avoids copying full-buffer Uint8Arrays and slices only subviews', async () => {
     const capturedBlobs: Blob[] = [];
     const OriginalBlob = globalThis.Blob;
-    const BlobSpy = vi.fn((parts?: BlobPart[], options?: BlobPropertyBag) => {
+    const BlobSpy = vi.fn(function (parts?: BlobPart[], options?: BlobPropertyBag) {
       const blob = new OriginalBlob(parts, options);
       capturedBlobs.push(blob);
       return blob;
@@ -547,5 +547,136 @@ describe('triggerFileDownload', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('createExportPipeline progress and cancel', () => {
+  const balancedRequest = {
+    format: 'pdf' as const,
+    filename: 'doc.pdf',
+    compression: 'balanced' as const,
+    opts: { keepFillable: false, stripMetadata: true },
+  };
+
+  it('reports compile, then forwards hooks to the rasterizer, then assemble', async () => {
+    const state = makeDocState([makeSource('a', 'doc.pdf', 2, 1000)]);
+    const raster = [{ bytes: new Uint8Array(4), kind: 'jpeg' as const, width: 1, height: 1 }];
+    const rasterizePdfPages = vi.fn().mockResolvedValue(raster);
+    const pipeline = createExportPipeline({
+      engine: {
+        compileDocument: vi.fn().mockResolvedValue(new Uint8Array(10)),
+        buildPdfFromImages: vi.fn().mockResolvedValue(new Uint8Array(5)),
+      },
+      rasterizePdfPages,
+    });
+    const onProgress = vi.fn();
+    const signal = new AbortController().signal;
+
+    await pipeline.run(state, balancedRequest, { onProgress, signal });
+
+    expect(onProgress.mock.calls.map(([p]) => p.phase)).toEqual(['compile', 'assemble']);
+    expect(rasterizePdfPages).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+      onProgress,
+      signal,
+    });
+  });
+
+  it('rejects with AbortError after compile when cancelled, without rasterizing', async () => {
+    const state = makeDocState([makeSource('a', 'doc.pdf', 2, 1000)]);
+    const controller = new AbortController();
+    const rasterizePdfPages = vi.fn();
+    const buildPdfFromImages = vi.fn();
+    const pipeline = createExportPipeline({
+      engine: {
+        compileDocument: vi.fn(async () => {
+          controller.abort();
+          return new Uint8Array(10);
+        }),
+        buildPdfFromImages,
+      },
+      rasterizePdfPages,
+    });
+
+    await expect(
+      pipeline.run(state, balancedRequest, { signal: controller.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(rasterizePdfPages).not.toHaveBeenCalled();
+    expect(buildPdfFromImages).not.toHaveBeenCalled();
+  });
+
+  it('does not assemble when cancelled during rasterization', async () => {
+    const state = makeDocState([makeSource('a', 'doc.pdf', 2, 1000)]);
+    const controller = new AbortController();
+    const buildPdfFromImages = vi.fn();
+    const pipeline = createExportPipeline({
+      engine: {
+        compileDocument: vi.fn().mockResolvedValue(new Uint8Array(10)),
+        buildPdfFromImages,
+      },
+      rasterizePdfPages: vi.fn(async () => {
+        controller.abort();
+        return [{ bytes: new Uint8Array(4), kind: 'jpeg' as const, width: 1, height: 1 }];
+      }),
+    });
+
+    await expect(
+      pipeline.run(state, balancedRequest, { signal: controller.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(buildPdfFromImages).not.toHaveBeenCalled();
+  });
+});
+
+describe('createWorkerPdfEngine buffer ownership', () => {
+  function makeRaster(len: number): RasterPageInput {
+    return { bytes: new Uint8Array(len).fill(7), kind: 'jpeg', width: 1, height: 1 };
+  }
+
+  it('clones caller buffers by default so they stay attached', async () => {
+    const worker = new FakeWorker();
+    const engine = createWorkerPdfEngine(() => worker);
+    const raster = makeRaster(16);
+    const pdf = new Uint8Array(32);
+
+    void engine.buildPdfFromImages([raster], true);
+    void engine.replacePagesWithRasters(pdf, [{ pageIndex: 0, raster }]);
+
+    for (const { message, transfer } of worker.posted) {
+      const sent =
+        message.type === 'BUILD_IMAGE_PDF'
+          ? [message.pages[0].bytes]
+          : message.type === 'REPLACE_PAGES_WITH_RASTERS'
+            ? [message.pdfBytes, message.replacements[0].raster.bytes]
+            : [];
+      for (const bytes of sent) {
+        expect(bytes).not.toBe(raster.bytes);
+        expect(bytes).not.toBe(pdf);
+      }
+      expect(transfer).not.toContain(raster.bytes.buffer);
+      expect(transfer).not.toContain(pdf.buffer);
+    }
+  });
+
+  it('consume transfers the caller buffers themselves, once each', async () => {
+    const worker = new FakeWorker();
+    const engine = createWorkerPdfEngine(() => worker);
+    const shared = new Uint8Array(24).fill(1);
+    const pages = [
+      { ...makeRaster(0), bytes: shared.subarray(0, 12) },
+      { ...makeRaster(0), bytes: shared.subarray(12) },
+    ];
+    const pdf = new Uint8Array(32);
+
+    void engine.buildPdfFromImages(pages, true, undefined, { consume: true });
+    void engine.replacePagesWithRasters(pdf, [{ pageIndex: 0, raster: makeRaster(8) }], {
+      consume: true,
+    });
+
+    const [build, replace] = worker.posted;
+    expect(build.transfer).toEqual([shared.buffer]);
+    expect(build.message.type === 'BUILD_IMAGE_PDF' && build.message.pages[0].bytes).toBe(
+      pages[0].bytes,
+    );
+    expect(replace.transfer).toContain(pdf.buffer);
+    expect(replace.transfer).toHaveLength(2);
   });
 });

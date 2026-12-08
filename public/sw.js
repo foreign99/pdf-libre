@@ -1,29 +1,33 @@
-const CACHE_NAME = 'pdf-libre-v3';
+const CACHE_NAME = 'pdf-libre-__BUILD_ID__';
 
+// Filled in at build time (vite.config.ts) with every built file except the pdf.js character maps,
+// which are fetched and cached on demand. Precaching the bundles is what makes the first visit work offline.
+const PRECACHE_URLS = ['/' /*__PRECACHE_URLS__*/];
+
+// These are our own static files, identical for every requester. Some hosts add Vary (for example
+// Vary: Origin), which would make a precached entry miss for a request with different headers.
+const MATCH = { ignoreVary: true };
+
+// Fetch each URL fresh and store it only if it is a usable, non-redirected response. Any failure rejects,
+// so a bad deploy fails the install and the previous worker (and its cache) stays in charge.
+async function precache(cache, url) {
+  const res = await fetch(new Request(url, { cache: 'reload' }));
+  const isHtml = (res.headers.get('Content-Type') || '').toLowerCase().includes('text/html');
+  if (!res.ok || res.redirected || (isHtml && url !== '/')) {
+    throw new Error('Precache failed for ' + url + ' (' + res.status + ')');
+  }
+  await cache.put(url, res);
+}
+
+// No immediate takeover: a new version waits until every tab of the app is closed. Open tabs keep their old
+// worker and cache, so their later lazy requests for old hashed chunks still resolve.
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) =>
-      cache.addAll([
-        '/',
-        '/index.html',
-        '/manifest.webmanifest',
-        '/icon.svg',
-        '/pdfjs/pdf.worker.min.mjs',
-        '/fonts/Inter-Regular.ttf',
-        '/fonts/Caveat-SemiBold.ttf',
-        '/fonts/InstrumentSerif-Regular.woff2',
-        '/fonts/InstrumentSerif-Italic.woff2',
-        '/fonts/PlusJakartaSans-Regular.woff2',
-        '/fonts/PlusJakartaSans-Medium.woff2',
-        '/fonts/PlusJakartaSans-SemiBold.woff2',
-        '/fonts/IBMPlexMono-Regular.woff2',
-        '/fonts/IBMPlexMono-Medium.woff2',
-      ]),
-    ),
+    caches.open(CACHE_NAME).then((cache) => Promise.all(PRECACHE_URLS.map((url) => precache(cache, url)))),
   );
-  self.skipWaiting();
 });
 
+// clients.claim() only matters on the very first install, when there is no previous worker.
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
@@ -50,17 +54,24 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => caches.match(req).then((cached) => cached || caches.match('/index.html'))),
+        .catch(() =>
+          // Scoped to this cache: caches.match() would also search stale caches an old SW may recreate.
+          caches
+            .open(CACHE_NAME)
+            .then((cache) => cache.match(req, MATCH).then((cached) => cached || cache.match('/', MATCH))),
+        ),
     );
     return;
   }
 
   // Cache-first for hashed/static same-origin assets
   event.respondWith(
-    caches.match(req).then((cached) => {
+    caches.open(CACHE_NAME).then((cache) => cache.match(req, MATCH)).then((cached) => {
       if (cached) return cached;
       return fetch(req).then((res) => {
-        if (res.ok && res.type === 'basic' && !res.redirected) {
+        // SPA fallbacks answer missing assets with the HTML shell and 200; never store that under an asset URL.
+        const isHtml = (res.headers.get('Content-Type') || '').toLowerCase().includes('text/html');
+        if (res.ok && res.type === 'basic' && !res.redirected && !isHtml) {
           const clone = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
         }

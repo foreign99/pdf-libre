@@ -8,6 +8,7 @@ import {
   formatByteSize,
   type CompressionPreset,
   type ExportFormat,
+  type ExportProgress,
   type ExportRequest,
   type ImageExportDpi,
 } from '../export/export-pipeline';
@@ -30,8 +31,31 @@ interface ExportModalProps {
   initialMode?: ExportInitialMode;
   exporting: boolean;
   error: string | null;
+  /** Latest pipeline progress while `exporting`; null before the first report. */
+  progress?: ExportProgress | null;
   onClose: () => void;
   onExport: (req: ExportRequest) => void;
+  /** Cancels the running export; while exporting the footer Cancel calls this and the dialog stays open. */
+  onCancelExport?: () => void;
+}
+
+/** Visible text. `done` counts finished pages, so show the page being worked on. */
+export function describeProgress(progress: ExportProgress | null): string {
+  if (!progress) return 'Starting export…';
+  if (progress.phase === 'render') {
+    return `Rendering page ${Math.min(progress.done + 1, progress.total)} of ${progress.total}`;
+  }
+  return progress.phase === 'compile' ? 'Preparing pages…' : 'Building the file…';
+}
+
+/** Screen-reader text: changes only on phase changes and about every 10% of pages. */
+export function announceProgress(progress: ExportProgress | null): string {
+  if (!progress) return 'Starting export';
+  if (progress.phase === 'render') {
+    const tenths = Math.floor((progress.done * 10) / Math.max(1, progress.total));
+    return tenths === 0 ? 'Rendering pages' : `Rendering pages, ${tenths * 10} percent done`;
+  }
+  return progress.phase === 'compile' ? 'Preparing pages' : 'Building the file';
 }
 
 const FORMAT_TABS: Array<{ id: ExportFormat; label: string }> = [
@@ -53,8 +77,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   initialMode,
   exporting,
   error,
+  progress = null,
   onClose,
   onExport,
+  onCancelExport,
 }) => {
   const titleId = useId();
   const filenameId = useId();
@@ -211,16 +237,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     <>
       <button
         type="button"
-        onClick={onClose}
+        onClick={exporting && onCancelExport ? onCancelExport : onClose}
         className="cursor-pointer rounded-md px-3.5 py-2 text-xs font-medium text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)]"
       >
-        Cancel
+        {exporting && onCancelExport ? 'Cancel export' : 'Cancel'}
       </button>
       <button
         type="button"
         disabled={exporting}
         onClick={handleSubmit}
-        className="btn-tactile-ink inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+        className="btn-tactile-ink inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-[var(--cobalt-fg)] disabled:cursor-not-allowed disabled:opacity-50"
       >
         <MorphExportIcon status={exporting ? 'exporting' : 'idle'} />
         {downloadLabel}
@@ -347,7 +373,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 />
               </div>
 
-              <div className="flex justify-between font-mono-ui text-[11px] text-[var(--text-muted)]">
+              <div className="flex justify-between font-mono-ui text-xs text-[var(--text-muted)]">
                 {COMPRESSION_STOPS.map((stop) => (
                   <button
                     key={stop.id}
@@ -425,7 +451,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <Lock className="size-3.5 text-[var(--cobalt-ink)]" aria-hidden="true" />
                   <span>Password protect PDF</span>
                 </label>
-                <span className="rounded bg-[var(--paper-well)] px-1.5 py-0.5 font-mono-ui text-[10px] font-medium text-[var(--text-muted)]">
+                <span className="rounded bg-[var(--paper-well)] px-1.5 py-0.5 font-mono-ui text-xs font-medium text-[var(--text-muted)]">
                   AES-256
                 </span>
               </div>
@@ -442,7 +468,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <div>
                     <label
                       htmlFor={passwordId}
-                      className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]"
+                      className="mb-1 block text-xs font-medium text-[var(--text-muted)]"
                     >
                       Open password
                     </label>
@@ -477,7 +503,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   <div>
                     <label
                       htmlFor={confirmPasswordId}
-                      className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]"
+                      className="mb-1 block text-xs font-medium text-[var(--text-muted)]"
                     >
                       Confirm password
                     </label>
@@ -539,7 +565,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     }`}
                   >
                     <div className="text-xs font-medium">{title}</div>
-                    <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">{sub}</div>
+                    <div className="mt-0.5 text-xs text-[var(--text-muted)]">{sub}</div>
                   </button>
                 );
               })}
@@ -554,6 +580,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
         <div className="rounded-md bg-[var(--paper-well)] px-3 py-2 font-mono-ui text-xs text-[var(--text-muted)]">
           {summaryParts.join(', ')}
+        </div>
+
+        <div className="text-xs text-[var(--text-muted)]">
+          <span aria-hidden="true">{exporting && describeProgress(progress)}</span>
+          <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+            {exporting && announceProgress(progress)}
+          </span>
         </div>
 
         {(passwordError || error) && (

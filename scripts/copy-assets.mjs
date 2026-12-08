@@ -1,12 +1,17 @@
-import { cpSync, existsSync, mkdirSync, copyFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, copyFileSync, readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const root = process.cwd();
 const nm = resolve(root, 'node_modules');
-const pubPdfjs = resolve(root, 'public/pdfjs');
+const pdfjsVersion = JSON.parse(
+  readFileSync(resolve(nm, 'pdfjs-dist/package.json'), 'utf-8'),
+).version;
+const pubPdfjsRoot = resolve(root, 'public/pdfjs');
+// Versioned so a new bundle can never be served an old cached worker/cmaps/wasm (see src/render/pdfjs.ts).
+const pubPdfjs = resolve(pubPdfjsRoot, `v${pdfjsVersion}`);
 const pubFonts = resolve(root, 'public/fonts');
 
-rmSync(pubPdfjs, { recursive: true, force: true });
+rmSync(pubPdfjsRoot, { recursive: true, force: true });
 rmSync(pubFonts, { recursive: true, force: true });
 mkdirSync(resolve(pubPdfjs, 'cmaps'), { recursive: true });
 mkdirSync(resolve(pubPdfjs, 'standard_fonts'), { recursive: true });
@@ -16,8 +21,12 @@ mkdirSync(pubFonts, { recursive: true });
 // 1. Self-host pdfjs-dist worker, CMaps, standard fonts, and wasm
 cpSync(resolve(nm, 'pdfjs-dist/cmaps'), resolve(pubPdfjs, 'cmaps'), { recursive: true });
 cpSync(resolve(nm, 'pdfjs-dist/standard_fonts'), resolve(pubPdfjs, 'standard_fonts'), { recursive: true });
+// quickjs-eval.* is the JS engine for pdf.sandbox (PDF scripting), which this app never loads; don't serve it.
 if (existsSync(resolve(nm, 'pdfjs-dist/wasm'))) {
-  cpSync(resolve(nm, 'pdfjs-dist/wasm'), resolve(pubPdfjs, 'wasm'), { recursive: true });
+  cpSync(resolve(nm, 'pdfjs-dist/wasm'), resolve(pubPdfjs, 'wasm'), {
+    recursive: true,
+    filter: (src) => !/quickjs-eval\./.test(src),
+  });
 }
 copyFileSync(
   resolve(nm, 'pdfjs-dist/build/pdf.worker.min.mjs'),

@@ -12,3 +12,5 @@ public/fonts
 *.pem
 *.key
 credentials.json
+playwright-report/
+test-results/

@@ -1,11 +1,12 @@
 import React from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import type { ExportVisualState } from '../state/session-types';
 
 export const SPRING_SNAP = { type: 'spring' as const, duration: 0.26, bounce: 0 };
 export const SPRING_FAST = { type: 'spring' as const, duration: 0.18, bounce: 0 };
 export const SPRING_MAGNET = { stiffness: 320, damping: 28, mass: 0.6 };
 
-export type ExportVisualState = 'idle' | 'exporting' | 'done';
+export type { ExportVisualState };
 
 export const MorphExportIcon: React.FC<{
   status: ExportVisualState;
@@ -22,7 +23,7 @@ export const MorphExportIcon: React.FC<{
         strokeLinecap="round"
         strokeLinejoin="round"
         aria-hidden="true"
-        className={`${className} shrink-0 text-white`}
+        className={`${className} shrink-0 text-[var(--cobalt-fg)]`}
         initial={{ opacity: 0, scale: 0.85 }}
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.85 }}
@@ -43,7 +44,7 @@ export const MorphExportIcon: React.FC<{
         strokeWidth="1.7"
         strokeLinecap="round"
         aria-hidden="true"
-        className={`${className} shrink-0 text-white`}
+        className={`${className} shrink-0 text-[var(--cobalt-fg)]`}
         initial={{ opacity: 0, scale: 0.85 }}
         animate={{ opacity: 1, scale: 1, rotate: 360 }}
         exit={{ opacity: 0, scale: 0.85 }}

@@ -76,7 +76,7 @@
   --ink: #111827;
   --text: #1f2937;
   --text-muted: #475569;
-  --text-faint: #64748b;
+  --text-faint: #5b6b82;
   --text-disabled: #94a3b8;
 
   /* Dark floating instrument bar */
@@ -85,6 +85,19 @@
   --instrument-text: #f8fafc;
   --instrument-muted: #cbd5e1;
   --instrument-rule: rgba(255, 255, 255, 0.14);
+
+  /* PDF page context: the page is always white, so these are never redefined for dark */
+  --page-surface: #ffffff;
+  --page-ink: oklch(21% 0.006 285.885);
+  --page-select: oklch(21% 0.006 285.885);
+  --page-hover-ring: oklch(70.5% 0.015 286.067);
+  --page-redact: oklch(14.1% 0.005 285.823);
+  --page-danger: oklch(57.7% 0.245 27.325);
+  --page-field-accent: #1d4ed8;
+  --page-field-tint: #eff6ff;
+  --page-field-tint-hover: #dbeafe;
+  --page-field-text: #111827;
+  --search-hit: oklch(87.9% 0.169 91.605);
 
   /* Hairline rules */
   --rule: rgba(17, 24, 39, 0.11);
@@ -138,7 +151,7 @@
   --ink: #f8fafc;
   --text: #e2e8f0;
   --text-muted: #94a3b8;
-  --text-faint: #64748b;
+  --text-faint: #8492a6;
   --text-disabled: #475569;
 
   --instrument: #1f2633;
@@ -458,64 +471,30 @@ input[type="range"].k-slider:active::-webkit-slider-thumb {
   background: var(--edge);
 }
 
-/* pdf.js v5 TextLayer alignment for native text selection & copy */
-.textLayer {
-  position: absolute;
-  inset: 0;
-  overflow: clip;
-  opacity: 1;
-  line-height: 1;
-  text-align: initial;
-  -webkit-text-size-adjust: none;
-  text-size-adjust: none;
-  forced-color-adjust: none;
-  transform-origin: 0 0;
-  --min-font-size: 1;
-  --total-scale-factor: 1;
-  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
-  --min-font-size-inv: calc(1 / var(--min-font-size));
+/* Expand the tap area of small icon buttons to 40px on touch (override with --hit-w and --hit-h where neighbours are close) without changing their look.
+   Declared in the components layer so utilities such as absolute still win over position. */
+@layer components {
+  .hit-target {
+    position: relative;
+  }
+
+  @media (pointer: coarse) {
+    .hit-target::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, var(--hit-w, 40px));
+      height: max(100%, var(--hit-h, 40px));
+      transform: translate(-50%, -50%);
+    }
+  }
 }
 
-.textLayer :is(span, br) {
-  color: transparent;
-  position: absolute;
-  white-space: pre;
-  cursor: text;
-  transform-origin: 0% 0%;
-}
-
-.textLayer > :not(.markedContent),
-.textLayer .markedContent span:not(.markedContent) {
-  z-index: 1;
-  --font-height: 0;
-  font-size: calc(var(--text-scale-factor) * var(--font-height));
-  --scale-x: 1;
-  --rotate: 0deg;
-  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
-}
-
-.textLayer .markedContent {
-  display: contents;
-}
-
-.textLayer ::selection {
-  background: oklch(49% 0.21 262 / 0.28);
-  color: transparent;
-}
-
-.textLayer br::selection {
-  background: transparent;
-}
-
-.textLayer .endOfContent {
-  display: block;
-  position: absolute;
-  inset: 100% 0 0;
-  z-index: 0;
-  cursor: default;
-  user-select: none;
-}
-
-.textLayer.selecting .endOfContent {
-  top: 0;
+/* Fade the clipped edge of the horizontally scrolling tool track below lg. */
+@media (max-width: 1023.98px) {
+  .scroll-fade-x {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+  }
 }

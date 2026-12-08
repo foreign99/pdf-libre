@@ -118,7 +118,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 placeholder="Search commands…"
                 className="w-full rounded bg-transparent px-1 py-0.5 text-sm text-[var(--ink)] placeholder:text-[var(--text-faint)]"
               />
-              <kbd className="rounded border border-[var(--rule-strong)] bg-[var(--paper-well)] px-1.5 py-0.5 font-mono-ui text-[11px] text-[var(--text-muted)]">
+              <kbd className="rounded border border-[var(--rule-strong)] bg-[var(--paper-well)] px-1.5 py-0.5 font-mono-ui text-xs text-[var(--text-muted)]">
                 ESC
               </kbd>
             </div>
@@ -145,8 +145,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     >
                       <span className="font-medium">{action.title}</span>
                       <span
-                        className={`shrink-0 font-mono-ui text-[11px] ${
-                          active ? 'text-white/80' : 'text-[var(--text-muted)]'
+                        className={`shrink-0 font-mono-ui text-xs ${
+                          active ? 'text-[var(--cobalt-fg)]/80' : 'text-[var(--text-muted)]'
                         }`}
                       >
                         {action.hint}

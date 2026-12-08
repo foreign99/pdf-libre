@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   asSourceId,
   type QuarterTurn,
@@ -651,5 +651,386 @@ describe('isValidSignatureAsset', () => {
     expect(isValidSignatureAsset({ ...makePngSig('sig_nan'), height: Number.NaN })).toBe(false);
     expect(isValidSignatureAsset({ ...makeTextSig('sig_inf'), createdAt: Infinity })).toBe(false);
     expect(isValidSignatureAsset({ ...makeTextSig('sig_bad_kind'), kind: 'svg' })).toBe(false);
+  });
+});
+
+const MB = 1024 * 1024;
+
+interface FakeBigFile {
+  file: File;
+  arrayBuffer: ReturnType<typeof vi.fn<() => Promise<ArrayBuffer>>>;
+}
+
+/** File-like object that reports a size without allocating it; counts byte reads. */
+function makeSizedFile(name: string, sizeBytes: number, type = 'application/pdf'): FakeBigFile {
+  const arrayBuffer = vi.fn(async () => new Uint8Array([37, 80, 68, 70]).buffer);
+  const file = { name, type, size: sizeBytes, arrayBuffer } as unknown as File;
+  return { file, arrayBuffer };
+}
+
+function makeLimitSession(engine = makeMockEngine()) {
+  return createDocumentSession<FakeProxy>({
+    engine,
+    openRenderProxy: vi.fn(async () => makeFakeProxy('p')),
+    signatureVault: makeInMemoryVault().vault,
+  });
+}
+
+describe('DocumentSession file size ceiling', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('rejects an over-limit file without reading its bytes', async () => {
+    const engine = makeMockEngine();
+    const session = makeLimitSession(engine);
+    const big = makeSizedFile('huge.pdf', 501 * MB);
+
+    const result = await session.ingestFiles([big.file]);
+
+    expect(big.arrayBuffer).not.toHaveBeenCalled();
+    expect(engine.inspectPdf).not.toHaveBeenCalled();
+    expect(result.loadedCount).toBe(0);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toContain('huge.pdf');
+    expect(result.errors[0]).toContain('500 MB');
+    expect(session.getSnapshot().loadError).toContain('huge.pdf');
+    expect(session.getSnapshot().docState.pages).toHaveLength(0);
+  });
+
+  it('still loads a file under the limit', async () => {
+    const session = makeLimitSession();
+    const ok = makeSizedFile('fine.pdf', 120 * MB);
+
+    const result = await session.ingestFiles([ok.file]);
+
+    expect(ok.arrayBuffer).toHaveBeenCalledTimes(1);
+    expect(result.loadedCount).toBe(1);
+    expect(result.errors).toEqual([]);
+    expect(session.getSnapshot().docState.pages).toHaveLength(1);
+    expect(session.getSnapshot().warningBanner).toBeNull();
+  });
+
+  it('applies the limit to the running total of one drop', async () => {
+    const session = makeLimitSession();
+    const first = makeSizedFile('a.pdf', 300 * MB);
+    const second = makeSizedFile('b.pdf', 300 * MB);
+
+    const result = await session.ingestFiles([first.file, second.file]);
+
+    expect(first.arrayBuffer).toHaveBeenCalledTimes(1);
+    expect(second.arrayBuffer).not.toHaveBeenCalled();
+    expect(result.loadedCount).toBe(1);
+    expect(result.errors[0]).toContain('b.pdf');
+    expect(result.errors[0]).toContain('total limit');
+  });
+
+  it('counts already-open sources toward the total', async () => {
+    vi.stubGlobal('navigator', { deviceMemory: 4 });
+    const heavySource = { ...makeSource('open.pdf', 1), bytes: new Uint8Array(120 * MB) };
+    const engine = makeMockEngine({
+      inspectPdf: vi.fn(async (): Promise<InspectResult> => ({ ok: true, source: heavySource })),
+    });
+    const session = makeLimitSession(engine);
+
+    expect((await session.ingestFiles([makeSizedFile('open.pdf', 10 * MB).file])).loadedCount).toBe(1);
+    const next = makeSizedFile('more.pdf', 100 * MB);
+    const result = await session.ingestFiles([next.file]);
+
+    expect(next.arrayBuffer).not.toHaveBeenCalled();
+    expect(result.loadedCount).toBe(0);
+    expect(result.errors[0]).toContain('total limit');
+  });
+
+  it('still counts a source removed by undo while the redo stack holds it', async () => {
+    vi.stubGlobal('navigator', { deviceMemory: 4 });
+    const engine = makeMockEngine({
+      inspectPdf: vi.fn(async (name: string): Promise<InspectResult> => ({
+        ok: true,
+        source: { ...makeSource(name, 1), bytes: new Uint8Array(60 * MB) },
+      })),
+    });
+    const session = makeLimitSession(engine);
+
+    expect((await session.ingestFiles([makeSizedFile('a.pdf', 10 * MB).file])).loadedCount).toBe(1);
+    expect((await session.ingestFiles([makeSizedFile('b.pdf', 10 * MB).file])).loadedCount).toBe(1);
+    session.undo();
+    expect(session.getSnapshot().docState.pages).toHaveLength(1);
+
+    const next = makeSizedFile('b.pdf', 100 * MB);
+    const result = await session.ingestFiles([next.file]);
+
+    expect(next.arrayBuffer).not.toHaveBeenCalled();
+    expect(result.errors[0]).toContain('Close the document');
+  });
+
+  it('lowers the limit to 200 MB when deviceMemory is 4 GB or less', async () => {
+    vi.stubGlobal('navigator', { deviceMemory: 4 });
+    const session = makeLimitSession();
+    const big = makeSizedFile('mid.pdf', 250 * MB);
+
+    const result = await session.ingestFiles([big.file]);
+
+    expect(big.arrayBuffer).not.toHaveBeenCalled();
+    expect(result.errors[0]).toContain('200 MB');
+  });
+
+  it('keeps the 500 MB limit when deviceMemory is above 4 GB', async () => {
+    vi.stubGlobal('navigator', { deviceMemory: 8 });
+    const session = makeLimitSession();
+    const mid = makeSizedFile('mid.pdf', 250 * MB);
+
+    const result = await session.ingestFiles([mid.file]);
+
+    expect(mid.arrayBuffer).toHaveBeenCalledTimes(1);
+    expect(result.loadedCount).toBe(1);
+  });
+});
+
+describe('DocumentSession export progress and cancel', () => {
+  const req = {
+    format: 'pdf' as const,
+    filename: 'doc-edited.pdf',
+    compression: 'balanced' as const,
+    opts: { keepFillable: false, stripMetadata: true },
+  };
+  const okResult: ExportResult = {
+    bytes: new Uint8Array([1, 2, 3]),
+    filename: 'doc-edited.pdf',
+    mimeType: 'application/pdf',
+    baselineBytes: 100,
+    savedPercent: 0,
+    toastMessage: { title: 'PDF exported', detail: 'doc-edited.pdf · 3 B' },
+  };
+
+  async function setup(run: ExportPipeline['run']) {
+    const downloadFile = vi.fn();
+    const session = createDocumentSession<FakeProxy>({
+      engine: makeMockEngine(),
+      openRenderProxy: vi.fn(async () => makeFakeProxy('p')),
+      signatureVault: makeInMemoryVault().vault,
+      exportPipeline: { run },
+      downloadFile,
+    });
+    await session.ingestFiles([makeFile('doc.pdf', 'application/pdf')]);
+    return { session, downloadFile };
+  }
+
+  it('publishes pipeline progress in the snapshot and clears it when done', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { session } = await setup(async (_state, _req, options) => {
+      options?.onProgress?.({ phase: 'render', done: 3, total: 10 });
+      await gate;
+      return okResult;
+    });
+
+    const pending = session.runExport(req);
+    expect(session.getSnapshot().exportProgress).toEqual({ phase: 'render', done: 3, total: 10 });
+    release();
+    expect(await pending).toBe(true);
+    expect(session.getSnapshot().exportProgress).toBeNull();
+  });
+
+  it('cancelExport stops cleanly: no error, no download, neutral toast, late result discarded', async () => {
+    let resolveRun!: (res: ExportResult) => void;
+    let seenSignal: AbortSignal | undefined;
+    const { session, downloadFile } = await setup((_state, _req, options) => {
+      seenSignal = options?.signal;
+      return new Promise<ExportResult>((resolve) => {
+        resolveRun = resolve;
+      });
+    });
+
+    const pending = session.runExport(req);
+    expect(session.getSnapshot().exporting).toBe(true);
+
+    session.cancelExport();
+    const snap = session.getSnapshot();
+    expect(seenSignal?.aborted).toBe(true);
+    expect(snap.exporting).toBe(false);
+    expect(snap.exportStatus).toBe('idle');
+    expect(snap.exportError).toBeNull();
+    expect(snap.exportProgress).toBeNull();
+    expect(snap.toasts[0]).toMatchObject({ title: 'Export cancelled', tone: 'neutral' });
+
+    resolveRun(okResult);
+    expect(await pending).toBe(false);
+    expect(downloadFile).not.toHaveBeenCalled();
+    expect(session.getSnapshot().exportStatus).toBe('idle');
+    expect(session.getSnapshot().toasts.some((t) => t.tone === 'success')).toBe(false);
+  });
+
+  it('treats an AbortError rejection after cancel as a cancel, not a failure', async () => {
+    const { session, downloadFile } = await setup(
+      (_state, _req, options) =>
+        new Promise<ExportResult>((_resolve, reject) => {
+          options?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('Export cancelled', 'AbortError')),
+          );
+        }),
+    );
+
+    const pending = session.runExport(req);
+    session.cancelExport();
+
+    expect(await pending).toBe(false);
+    expect(session.getSnapshot().exportError).toBeNull();
+    expect(downloadFile).not.toHaveBeenCalled();
+  });
+
+  it('allows a new export after cancel and ignores the old run finishing later', async () => {
+    const resolvers: Array<(res: ExportResult) => void> = [];
+    const { session, downloadFile } = await setup(
+      () =>
+        new Promise<ExportResult>((resolve) => {
+          resolvers.push(resolve);
+        }),
+    );
+
+    const first = session.runExport(req);
+    session.cancelExport();
+    const second = session.runExport(req);
+    expect(session.getSnapshot().exporting).toBe(true);
+
+    resolvers[0](okResult);
+    expect(await first).toBe(false);
+    expect(session.getSnapshot().exporting).toBe(true);
+
+    resolvers[1](okResult);
+    expect(await second).toBe(true);
+    expect(downloadFile).toHaveBeenCalledTimes(1);
+    expect(session.getSnapshot().exporting).toBe(false);
+  });
+
+  it('cancelExport is a no-op when nothing is running', async () => {
+    const { session } = await setup(async () => okResult);
+    const before = session.getSnapshot();
+    session.cancelExport();
+    expect(session.getSnapshot()).toBe(before);
+  });
+
+  it('closeDocument and dispose abort the in-flight export', async () => {
+    const signals: AbortSignal[] = [];
+    const never = (_s: unknown, _r: unknown, options?: { signal?: AbortSignal }) => {
+      if (options?.signal) signals.push(options.signal);
+      return new Promise<ExportResult>(() => {});
+    };
+    const first = await setup(never);
+    void first.session.runExport(req);
+    first.session.closeDocument();
+    expect(signals[0].aborted).toBe(true);
+    expect(first.session.getSnapshot().exporting).toBe(false);
+
+    const second = await setup(never);
+    void second.session.runExport(req);
+    second.session.dispose();
+    expect(signals[1].aborted).toBe(true);
+  });
+});
+
+describe('DocumentSession cancel then retry', () => {
+  const req = {
+    format: 'pdf' as const,
+    filename: 'doc-edited.pdf',
+    compression: 'balanced' as const,
+    opts: { keepFillable: false, stripMetadata: true },
+  };
+  const okResult: ExportResult = {
+    bytes: new Uint8Array([1, 2, 3]),
+    filename: 'doc-edited.pdf',
+    mimeType: 'application/pdf',
+    baselineBytes: 100,
+    savedPercent: 0,
+    toastMessage: { title: 'PDF exported', detail: 'doc-edited.pdf · 3 B' },
+  };
+
+  async function setup(run: ExportPipeline['run']) {
+    const downloadFile = vi.fn();
+    const session = createDocumentSession<FakeProxy>({
+      engine: makeMockEngine(),
+      openRenderProxy: vi.fn(async () => makeFakeProxy('p')),
+      signatureVault: makeInMemoryVault().vault,
+      exportPipeline: { run },
+      downloadFile,
+    });
+    await session.ingestFiles([makeFile('doc.pdf', 'application/pdf')]);
+    return { session, downloadFile };
+  }
+
+  it('does not start the next pipeline run until the cancelled one settles', async () => {
+    const resolvers: Array<(res: ExportResult) => void> = [];
+    const run = vi.fn(
+      () =>
+        new Promise<ExportResult>((resolve) => {
+          resolvers.push(resolve);
+        }),
+    );
+    const { session, downloadFile } = await setup(run);
+
+    const first = session.runExport(req);
+    session.cancelExport();
+    const second = session.runExport(req);
+
+    expect(session.getSnapshot().exporting).toBe(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(run).toHaveBeenCalledTimes(1);
+
+    resolvers[0](okResult);
+    expect(await first).toBe(false);
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+
+    resolvers[1](okResult);
+    expect(await second).toBe(true);
+    expect(downloadFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits out a failing cancelled run and ignores its error', async () => {
+    const rejecters: Array<(err: Error) => void> = [];
+    const resolvers: Array<(res: ExportResult) => void> = [];
+    const run = vi.fn(
+      () =>
+        new Promise<ExportResult>((resolve, reject) => {
+          resolvers.push(resolve);
+          rejecters.push(reject);
+        }),
+    );
+    const { session } = await setup(run);
+
+    const first = session.runExport(req);
+    session.cancelExport();
+    const second = session.runExport(req);
+    rejecters[0](new Error('worker crashed'));
+    await first;
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+    resolvers[1](okResult);
+
+    expect(await second).toBe(true);
+    expect(session.getSnapshot().exportError).toBeNull();
+  });
+
+  it('a retry waiting on a cancelled run never starts once the document is closed', async () => {
+    let resolveFirst!: (res: ExportResult) => void;
+    const run = vi.fn(
+      () =>
+        new Promise<ExportResult>((resolve) => {
+          resolveFirst = resolve;
+        }),
+    );
+    const { session, downloadFile } = await setup(run);
+
+    void session.runExport(req);
+    session.cancelExport();
+    const second = session.runExport(req);
+    session.closeDocument();
+    expect(session.getSnapshot().exporting).toBe(false);
+
+    resolveFirst(okResult);
+    expect(await second).toBe(false);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(downloadFile).not.toHaveBeenCalled();
   });
 });

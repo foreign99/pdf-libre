@@ -2,14 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { X } from 'lucide-react';
 import { SPRING_SNAP } from './motion';
+import type { ToastItem } from '../state/session-types';
 
-export interface ToastItem {
-  id: string;
-  title: string;
-  detail?: string;
-  tone?: 'neutral' | 'success' | 'warning';
-  durationMs?: number;
-}
+export type { ToastItem };
 
 const MAX_VISIBLE = 3;
 const DEFAULT_DURATION_MS = 3400;
@@ -124,7 +119,7 @@ export const ToastDeck: React.FC<{
                       {toast.title}
                     </div>
                     {toast.detail && (
-                      <div className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
+                      <div className="mt-0.5 truncate text-xs text-[var(--text-muted)]">
                         {toast.detail}
                       </div>
                     )}
@@ -134,9 +129,9 @@ export const ToastDeck: React.FC<{
                   type="button"
                   aria-label="Dismiss notification"
                   onClick={() => onDismiss(toast.id)}
-                  className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-[3px] text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)]"
+                  className="hit-target flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-[3px] text-[var(--text-muted)] transition hover:bg-[var(--paper-well)] hover:text-[var(--ink)]"
                 >
-                  <X className="h-3 w-3" />
+                  <X aria-hidden="true" className="h-3 w-3" />
                 </button>
               </motion.div>
             );
