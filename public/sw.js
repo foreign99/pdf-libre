@@ -1,8 +1,12 @@
-const CACHE_NAME = 'pdf-libre-__BUILD_ID__';
+const CACHE_PREFIX = 'pdf-libre-';
+const CACHE_NAME = CACHE_PREFIX + '__BUILD_ID__';
+
+// Every URL here is relative to this file, so the worker also works when the app is served from a sub-path.
+const SHELL_URL = './';
 
 // Filled in at build time (vite.config.ts) with every built file except the pdf.js character maps,
 // which are fetched and cached on demand. Precaching the bundles is what makes the first visit work offline.
-const PRECACHE_URLS = ['/' /*__PRECACHE_URLS__*/];
+const PRECACHE_URLS = [SHELL_URL /*__PRECACHE_URLS__*/];
 
 // These are our own static files, identical for every requester. Some hosts add Vary (for example
 // Vary: Origin), which would make a precached entry miss for a request with different headers.
@@ -13,7 +17,7 @@ const MATCH = { ignoreVary: true };
 async function precache(cache, url) {
   const res = await fetch(new Request(url, { cache: 'reload' }));
   const isHtml = (res.headers.get('Content-Type') || '').toLowerCase().includes('text/html');
-  if (!res.ok || res.redirected || (isHtml && url !== '/')) {
+  if (!res.ok || res.redirected || (isHtml && url !== SHELL_URL)) {
     throw new Error('Precache failed for ' + url + ' (' + res.status + ')');
   }
   await cache.put(url, res);
@@ -27,11 +31,12 @@ self.addEventListener('install', (event) => {
   );
 });
 
+// Only this app's old caches are removed: on a shared origin (a GitHub project page) other apps keep theirs.
 // clients.claim() only matters on the very first install, when there is no previous worker.
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))),
+      Promise.all(keys.filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME).map((k) => caches.delete(k))),
     ),
   );
   self.clients.claim();
@@ -58,7 +63,7 @@ self.addEventListener('fetch', (event) => {
           // Scoped to this cache: caches.match() would also search stale caches an old SW may recreate.
           caches
             .open(CACHE_NAME)
-            .then((cache) => cache.match(req, MATCH).then((cached) => cached || cache.match('/', MATCH))),
+            .then((cache) => cache.match(req, MATCH).then((cached) => cached || cache.match(SHELL_URL, MATCH))),
         ),
     );
     return;

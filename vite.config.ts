@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { resolveBasePath } from './build/base-path';
 import { computeBuildId, precacheUrls } from './build/sw-manifest';
 
 function resolveSiteUrl(raw: string | undefined): string | null {
@@ -126,7 +127,7 @@ const serviceWorkerVersion = (): Plugin => {
       }
       const id = computeBuildId(outDir, [pdfjsVersion, readPackageVersion(join(root, 'package.json'))]);
       const urls = precacheUrls(outDir);
-      if (!urls.includes(`/pdfjs/v${pdfjsVersion}/pdf.worker.min.mjs`) || !urls.some((u) => u.startsWith('/assets/'))) {
+      if (!urls.includes(`./pdfjs/v${pdfjsVersion}/pdf.worker.min.mjs`) || !urls.some((u) => u.startsWith('./assets/'))) {
         throw new Error('service-worker-version: precache list is missing the pdf.js worker or the app bundles');
       }
       const stamped = source
@@ -214,6 +215,7 @@ const seoMetadataPlugin: Plugin = {
 };
 
 export default defineConfig({
+  base: resolveBasePath(process.env.BASE_PATH),
   plugins: [
     react(),
     tailwindcss(),

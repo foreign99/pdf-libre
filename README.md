@@ -46,6 +46,18 @@ Hosts that ignore `_headers` still get the CSP through the `<meta>` tag in `inde
 
 The service worker cache name is stamped at build time (`pdf-libre-<hash>` in `dist/sw.js`) from the content of every built file, so any change to the app or to a `public/` file replaces previously cached assets. The pdf.js worker, CMaps, standard fonts and wasm live under a versioned path (`/pdfjs/v<pdfjs-dist version>/`), so a new bundle can never be served a cached worker from an older pdf.js. The precache list is generated from the build output, so the app works offline from the first visit; a new version's service worker takes over once all tabs of the app are closed, and open tabs keep working on the version they loaded; only the pdf.js character maps (needed for some CJK PDFs) are cached on first use. HSTS is emitted without `includeSubDomains`; owners of a custom apex domain can add it knowingly once every subdomain is HTTPS-only.
 
+### GitHub Pages
+
+The CI workflow publishes `main` to GitHub Pages once lint, unit tests and both browser test runs pass. A project page is served from a sub-path (`https://<user>.github.io/pdf-libre/`), so the deploy job builds with `BASE_PATH` set to that path. `BASE_PATH` defaults to `/`; set it yourself only when hosting under a sub-path:
+
+```bash
+BASE_PATH=/pdf-libre/ npm run build
+```
+
+To turn it on for a fork, set **Settings > Pages > Source** to **GitHub Actions**.
+
+GitHub Pages cannot send custom headers, so `dist/_headers` has no effect there. The CSP and the referrer policy still apply through `<meta>` tags. `frame-ancestors`, COOP, CORP and `Permissions-Policy` are not applied. All project pages of one account also share a single origin (`<user>.github.io`), so they share browser storage with each other. Use a custom domain or a host that reads `_headers` if you need the full set.
+
 ## Local Development
 
 ```bash
