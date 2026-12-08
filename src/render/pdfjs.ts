@@ -7,7 +7,7 @@ import './text-layer.css';
 export type RenderDocument = PDFDocumentProxy & { destroy(): Promise<void> };
 
 // Versioned path: the build copies assets to public/pdfjs/v<version>/ and the SW precaches the same path.
-const PDFJS_BASE = `/pdfjs/v${pdfjs.version}/`;
+const PDFJS_BASE = `${import.meta.env.BASE_URL}pdfjs/v${pdfjs.version}/`;
 
 let workerConfigured = false;
 

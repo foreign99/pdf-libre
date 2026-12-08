@@ -51,14 +51,14 @@ export const test = base.extend<Fixtures>({
 export { expect };
 
 export async function openSample(page: Page) {
-  await page.goto('/');
+  await page.goto('./');
   await page.getByRole('button', { name: 'Try sample form' }).first().click();
   await expect(page.locator('main [data-page-key]')).toHaveCount(2);
   await expect(page.locator('main canvas').first()).toBeVisible();
 }
 
 export async function openPdfFile(page: Page, path: string, pages: number) {
-  await page.goto('/');
+  await page.goto('./');
   await page.locator('input[type="file"]').first().setInputFiles(path);
   await expect(page.locator('main [data-page-key]')).toHaveCount(pages);
   await expect(page.locator('main canvas').first()).toBeVisible();

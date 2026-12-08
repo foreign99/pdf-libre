@@ -54,12 +54,12 @@ type BytesResponseType =
 
 let cachedFonts: Promise<WorkerFontBundle> | null = null;
 
-function loadBrowserFonts(baseUrl = ''): Promise<WorkerFontBundle> {
+function loadBrowserFonts(): Promise<WorkerFontBundle> {
   if (!cachedFonts) {
     cachedFonts = (async () => {
       const [unicodeRes, sigRes] = await Promise.all([
-        fetch(`${baseUrl}/fonts/Inter-Regular.ttf`),
-        fetch(`${baseUrl}/fonts/Caveat-SemiBold.ttf`),
+        fetch(`${import.meta.env.BASE_URL}fonts/Inter-Regular.ttf`),
+        fetch(`${import.meta.env.BASE_URL}fonts/Caveat-SemiBold.ttf`),
       ]);
       if (!unicodeRes.ok || !sigRes.ok) {
         throw new Error('Failed to load bundled local fonts.');
@@ -148,7 +148,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
 
     case 'COMPILE': {
       await handleBytesOperation(msg.id, 'COMPILE_RESULT', 'Export failed.', async () => {
-        const fonts = await loadBrowserFonts(self.location.origin);
+        const fonts = await loadBrowserFonts();
         return compileDocument(msg.state, msg.opts, fonts);
       });
       return;

@@ -36,14 +36,14 @@ describe('precacheUrls', () => {
     ]) {
       put(path, 'x');
     }
-    expect(precacheUrls(dir)).toEqual(['/assets/index-abc.js', '/manifest.webmanifest']);
+    expect(precacheUrls(dir)).toEqual(['./assets/index-abc.js', './manifest.webmanifest']);
   });
 
-  it('returns sorted URLs with a leading slash and forward slashes', () => {
+  it('returns sorted URLs relative to sw.js, with forward slashes', () => {
     put('b.js', '1');
     put('assets/z.js', '1');
     put('assets/a/deep.css', '1');
-    expect(precacheUrls(dir)).toEqual(['/assets/a/deep.css', '/assets/z.js', '/b.js']);
+    expect(precacheUrls(dir)).toEqual(['./assets/a/deep.css', './assets/z.js', './b.js']);
   });
 });
 

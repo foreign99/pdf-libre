@@ -5,7 +5,7 @@ import { join, relative, sep } from 'node:path';
 // Not precached: the service worker itself, host config, crawler files, and the pdf.js character maps
 // (about 170 files only needed for some CJK PDFs; they are cached when first requested).
 // index.html is also skipped: hosts such as Cloudflare Pages redirect /index.html to /, and a redirected
-// response cannot answer a navigation. The shell is precached once, as '/'.
+// response cannot answer a navigation. The shell is precached once, as './'.
 export const PRECACHE_EXCLUDE = [
   /^sw\.js$/,
   /^_headers$/,
@@ -23,11 +23,12 @@ export function listFiles(dir: string, base = dir): string[] {
   });
 }
 
+// URLs are relative to sw.js, which sits at the root of the build, so the same worker works on a sub-path host.
 export function precacheUrls(outDir: string): string[] {
   return listFiles(outDir)
     .filter((path) => !PRECACHE_EXCLUDE.some((pattern) => pattern.test(path)))
     .sort()
-    .map((path) => `/${path}`);
+    .map((path) => `./${path}`);
 }
 
 // Hash of every emitted file (path + bytes), so a change to any public/ file or bundle changes the cache name.

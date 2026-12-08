@@ -5,7 +5,7 @@ test.describe('dark system preference', () => {
   test.use({ colorScheme: 'dark' });
 
   test('first paint follows the system; a toggle persists across reload', async ({ page }) => {
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.goto('./', { waitUntil: 'domcontentloaded' });
     expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
 
     const toggle = page.getByRole('button', { name: /theme/i }).first();
@@ -31,7 +31,7 @@ async function expectSampleOpensOffline(page: Page, context: BrowserContext) {
 }
 
 test('sample opens offline after a warm reload under the service worker', async ({ page, context }) => {
-  await page.goto('/');
+  await page.goto('./');
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   // Reload under SW control and open the sample once, so every lazily loaded chunk gets cached.
   await page.reload();
@@ -42,7 +42,7 @@ test('sample opens offline after a warm reload under the service worker', async 
 
 // The service worker precaches the app bundles at install, so the very first visit already works offline.
 test('sample opens offline right after first load', async ({ page, context }) => {
-  await page.goto('/');
+  await page.goto('./');
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   await expectSampleOpensOffline(page, context);
 });
