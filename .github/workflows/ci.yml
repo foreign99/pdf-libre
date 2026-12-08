@@ -54,21 +54,11 @@ jobs:
           path: playwright-report/
           retention-days: 7
 
-  # Publishes main to GitHub Pages, and only after the checks above pass.
-  deploy:
+  # Builds the site for GitHub Pages from main, and only after the checks above pass.
+  pages-build:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [verify, e2e]
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    concurrency:
-      group: pages
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -85,5 +75,21 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
+
+  # A separate job on purpose: deploy-pages can miss an artifact uploaded a moment earlier in the same job
+  # (actions/deploy-pages#451). Here a failed deploy can also be re-run without uploading a second artifact.
+  deploy:
+    needs: pages-build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v5
