@@ -1,5 +1,7 @@
 # PDF Libre
 
+**[Try PDF Libre now](https://foreign99.github.io/pdf-libre/)** (runs in your browser, no account or uploads).
+
 A fast, open-source, **100% in-browser** PDF workbench for filling forms, signing, permanently redacting sensitive information, encrypting with AES-256 passwords, searching text, converting images, compressing for upload limits, and organizing pages—with zero paywalls, zero accounts, and zero server uploads.
 
 ## What You Can Do
